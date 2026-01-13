@@ -12,29 +12,22 @@
             <!-- Team Info Card -->
             <div class="card mb-3">
                 <div class="card-header d-flex justify-content-between align-items-center">
-                    <span><i class="bi bi-people"></i> Информация о команде</span>
-                    <button class="btn btn-sm btn-outline-primary" type="button"
+                    <span><i class="bi bi-people"></i> Команда</span>
+                    <button th:if="${isAdmin}" class="btn btn-sm btn-outline-primary" type="button"
                             data-bs-toggle="collapse" data-bs-target="#renameForm">
-                        <i class="bi bi-pencil"></i> Переименовать
+                        <i class="bi bi-pencil"></i>
                     </button>
                 </div>
                 <div class="card-body">
                     <h4 th:text="${team.name}">Team Name</h4>
                     <p class="text-muted mb-0" th:if="${team.description}" th:text="${team.description}">Description</p>
 
-                    <!-- Rename Form (collapsed by default) -->
-                    <div class="collapse mt-3" id="renameForm">
+                    <!-- Rename Form (collapsed) -->
+                    <div class="collapse mt-3" id="renameForm" th:if="${isAdmin}">
                         <form th:action="@{/teams/{id}/rename(id=${team.id})}" method="post" class="card card-body bg-light">
                             <div class="input-group">
-                                <input type="text" class="form-control" name="name"
-                                       th:value="${team.name}" placeholder="Новое название" required>
-                                <button class="btn btn-primary" type="submit">
-                                    <i class="bi bi-check"></i> Сохранить
-                                </button>
-                                <button class="btn btn-outline-secondary" type="button"
-                                        data-bs-toggle="collapse" data-bs-target="#renameForm">
-                                    Отмена
-                                </button>
+                                <input type="text" class="form-control" name="name" th:value="${team.name}" required>
+                                <button class="btn btn-primary" type="submit"><i class="bi bi-check"></i></button>
                             </div>
                         </form>
                     </div>
@@ -47,8 +40,10 @@
                     <i class="bi bi-person-badge"></i> Участники
                 </div>
                 <ul class="list-group list-group-flush">
-                    <li th:each="member : ${team.members}"
-                        class="list-group-item d-flex justify-content-between align-items-center">
+                    <li th:if="${#lists.isEmpty(team.members)}" class="list-group-item text-muted">
+                        Нет участников
+                    </li>
+                    <li th:each="member : ${team.members}" class="list-group-item d-flex justify-content-between align-items-center">
                         <div>
                             <i class="bi bi-person-circle"></i>
                             <span th:text="${member.username}">username</span>
@@ -57,11 +52,13 @@
                             <span class="badge"
                                   th:classappend="${member.role.name() == 'ADMIN'} ? 'bg-danger' :
                                                   (${member.role.name() == 'ARCHITECT'} ? 'bg-primary' :
-                                                  (${member.role.name() == 'REVIEWER'} ? 'bg-info' : 'bg-secondary'))"
+                                                  (${member.role.name() == 'REVIEWER'} ? 'bg-info' :
+                                                  (${member.role.name() == 'ANALYST'} ? 'bg-warning text-dark' : 'bg-secondary')))"
                                   th:text="${member.role}">ROLE</span>
-                            <form th:action="@{/teams/{teamId}/members/{memberId}/remove(teamId=${team.id}, memberId=${member.id})}"
+                            <form th:if="${isAdmin}"
+                                  th:action="@{/teams/{teamId}/members/{memberId}/remove(teamId=${team.id}, memberId=${member.id})}"
                                   method="post" class="d-inline"
-                                  onsubmit="return confirm('Удалить участника?')">
+                                  onsubmit="return confirm('Удалить участника?');">
                                 <button type="submit" class="btn btn-sm btn-outline-danger">
                                     <i class="bi bi-x"></i>
                                 </button>
@@ -73,29 +70,37 @@
         </div>
 
         <!-- Add Member Sidebar -->
-        <div class="col-md-4">
+        <div class="col-md-4" th:if="${isAdmin}">
             <div class="card">
                 <div class="card-header">
                     <i class="bi bi-person-plus"></i> Добавить участника
                 </div>
                 <div class="card-body">
-                    <form th:action="@{/teams/{id}/members(id=${team.id})}" method="post">
+                    <form th:action="@{/teams/{id}/members(id=${team.id})}" th:object="${newMember}" method="post">
                         <div class="mb-3">
-                            <label class="form-label">Имя пользователя</label>
-                            <input type="text" class="form-control" name="username" required
-                                   placeholder="Введите username">
+                            <label class="form-label">Пользователь</label>
+                            <select class="form-select" th:field="*{username}" required>
+                                <option value="">-- Выберите --</option>
+                                <option th:each="user : ${availableUsers}"
+                                        th:value="${user}"
+                                        th:text="${user}">
+                                </option>
+                            </select>
+                            <div class="form-text" th:if="${#lists.isEmpty(availableUsers)}">
+                                Все пользователи уже в команде
+                            </div>
                         </div>
                         <div class="mb-3">
-                            <label class="form-label">Роль</label>
-                            <select class="form-select" name="role">
-                                <option value="DEVELOPER">Developer</option>
-                                <option value="ANALYST">Analyst</option>
-                                <option value="REVIEWER">Reviewer</option>
-                                <option value="ARCHITECT">Architect</option>
-                                <option value="ADMIN">Admin</option>
+                            <label class="form-label">Роль в команде</label>
+                            <select class="form-select" th:field="*{role}">
+                                <option th:each="r : ${roles}"
+                                        th:value="${r}"
+                                        th:text="${r}">
+                                </option>
                             </select>
                         </div>
-                        <button type="submit" class="btn btn-primary w-100">
+                        <button type="submit" class="btn btn-primary w-100"
+                                th:disabled="${#lists.isEmpty(availableUsers)}">
                             <i class="bi bi-plus"></i> Добавить
                         </button>
                     </form>
@@ -104,7 +109,7 @@
 
             <div class="card mt-3">
                 <div class="card-header">
-                    <i class="bi bi-file-earmark-code"></i> Спецификации команды
+                    <i class="bi bi-file-earmark-code"></i> Спецификации
                 </div>
                 <div class="card-body">
                     <a th:href="@{/specifications/new(teamId=${team.id})}" class="btn btn-success w-100">
