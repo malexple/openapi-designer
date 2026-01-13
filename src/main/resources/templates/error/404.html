@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout/main :: head('Не найдено')}"></head>
+<body class="bg-light">
+<div class="container mt-5">
+    <div class="text-center">
+        <h1 class="display-1 text-muted">404</h1>
+        <h2>Страница не найдена</h2>
+        <p class="text-muted" th:text="${message}">Запрашиваемый ресурс не существует</p>
+        <a th:href="@{/specifications}" class="btn btn-primary">
+            <i class="bi bi-house"></i> На главную
+        </a>
+    </div>
+</div>
+</body>
+</html>
