@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Команды - OpenAPI Designer</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+</head>
+<body>
+<nav th:replace="~{layout/main :: navbar}"></nav>
+<div th:replace="~{layout/main :: alerts}"></div>
+
+<div class="container mt-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h4><i class="bi bi-people"></i> Управление командами</h4>
+        <a th:href="@{/teams/new}" class="btn btn-primary">
+            <i class="bi bi-plus-circle"></i> Создать команду
+        </a>
+    </div>
+
+    <div th:if="${#lists.isEmpty(teams)}" class="alert alert-info">
+        <i class="bi bi-info-circle"></i> Команды не созданы
+    </div>
+
+    <div class="row row-cols-1 row-cols-md-2 row-cols-lg-3 g-4">
+        <div th:each="team : ${teams}" class="col">
+            <div class="card h-100">
+                <div class="card-body">
+                    <h5 class="card-title">
+                        <i class="bi bi-people-fill text-primary"></i>
+                        <span th:text="${team.name}">Team Name</span>
+                    </h5>
+                    <p class="card-text text-muted" th:text="${team.description} ?: 'Без описания'">Description</p>
+                    <div class="d-flex justify-content-between align-items-center">
+                        <small class="text-muted">
+                            <i class="bi bi-person"></i>
+                            <span th:text="${team.members.size()}">0</span> участников
+                        </small>
+                        <small class="text-muted">
+                            <i class="bi bi-file-earmark-code"></i>
+                            <span th:text="${team.specifications.size()}">0</span> спецификаций
+                        </small>
+                    </div>
+                </div>
+                <div class="card-footer bg-transparent">
+                    <a th:href="@{/teams/{id}(id=${team.id})}" class="btn btn-sm btn-outline-primary">
+                        <i class="bi bi-gear"></i> Управление
+                    </a>
+                    <a th:href="@{/specifications/new(teamId=${team.id})}" class="btn btn-sm btn-outline-success">
+                        <i class="bi bi-plus"></i> Спецификация
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>
