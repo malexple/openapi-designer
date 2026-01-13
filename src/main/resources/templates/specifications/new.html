@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Новая спецификация - OpenAPI Designer</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+</head>
+<body>
+<!-- Navbar -->
+<nav class="navbar navbar-expand-lg navbar-dark bg-primary">
+    <div class="container-fluid">
+        <a class="navbar-brand" th:href="@{/specifications}">
+            <i class="bi bi-file-earmark-code"></i> OpenAPI Designer
+        </a>
+    </div>
+</nav>
+
+<div class="container mt-4">
+    <div class="row justify-content-center">
+        <div class="col-md-8 col-lg-6">
+            <div class="card">
+                <div class="card-header">
+                    <h5 class="mb-0">
+                        <i class="bi bi-plus-circle"></i> Создать новую спецификацию
+                    </h5>
+                </div>
+                <div class="card-body">
+                    <form th:action="@{/specifications/new}" method="post">
+                        <input type="hidden" name="teamId" th:value="${team.id}">
+
+                        <div class="mb-3">
+                            <label class="form-label">Команда</label>
+                            <input type="text" class="form-control" th:value="${team.name}" readonly>
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="name" class="form-label">Название спецификации *</label>
+                            <input type="text" class="form-control" id="name" name="name"
+                                   required placeholder="например: User Management API">
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="templateId" class="form-label">Шаблон</label>
+                            <select class="form-select" id="templateId" name="templateId">
+                                <option value="">-- Пустой шаблон --</option>
+                                <option th:each="template : ${templates}"
+                                        th:value="${template.id}"
+                                        th:text="${template.name}">Template</option>
+                            </select>
+                            <div class="form-text">Выберите шаблон для быстрого старта</div>
+                        </div>
+
+                        <div class="d-flex gap-2">
+                            <button type="submit" class="btn btn-primary">
+                                <i class="bi bi-plus-circle"></i> Создать
+                            </button>
+                            <a th:href="@{/specifications}" class="btn btn-secondary">
+                                <i class="bi bi-x-circle"></i> Отмена
+                            </a>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>

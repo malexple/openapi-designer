@@ -5,6 +5,7 @@ import com.company.openapi.model.entity.*;
 import com.company.openapi.service.*;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
@@ -14,6 +15,7 @@ import java.security.Principal;
 import java.util.List;
 import java.util.UUID;
 
+@Slf4j
 @Controller
 @RequestMapping("/specifications")
 @RequiredArgsConstructor
@@ -41,12 +43,16 @@ public class SpecificationController {
     public String newSpecificationForm(@RequestParam UUID teamId,
                                        Principal principal,
                                        Model model) {
+        log.info("Creating new specification form for team: {}", teamId);
+
         Team team = teamService.getById(teamId);
+        log.info("Found team: {}", team.getName());
+
         List<SpecificationTemplate> templates = templateService.getTemplatesForTeam(teamId);
+        log.info("Found {} templates", templates.size());
 
         model.addAttribute("team", team);
         model.addAttribute("templates", templates);
-        model.addAttribute("specDto", new SpecificationDto());
 
         return "specifications/new";
     }
