@@ -19,7 +19,7 @@ public interface SpecificationRepository extends JpaRepository<Specification, UU
 
     @Query("""
         SELECT s FROM Specification s 
-        JOIN s.team t 
+        JOIN FETCH s.team t 
         JOIN t.members m 
         WHERE m.username = :username 
         ORDER BY s.updatedAt DESC
@@ -28,10 +28,11 @@ public interface SpecificationRepository extends JpaRepository<Specification, UU
 
     @Query("""
         SELECT s FROM Specification s 
+        JOIN FETCH s.team t
         WHERE s.status = 'PENDING_REVIEW' 
-        AND s.team.id IN (
-            SELECT t.id FROM Team t 
-            JOIN t.members m 
+        AND t.id IN (
+            SELECT t2.id FROM Team t2 
+            JOIN t2.members m 
             WHERE m.username = :username 
             AND m.role IN ('REVIEWER', 'ARCHITECT', 'ADMIN')
         )
