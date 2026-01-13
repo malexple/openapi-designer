@@ -20,8 +20,8 @@
 <!-- Compact Navbar -->
 <nav class="navbar navbar-dark bg-primary py-1">
     <div class="container-fluid">
-        <a class="navbar-brand" th:href="@{/specifications}">
-            <i class="bi bi-arrow-left"></i>
+        <a class="navbar-brand" th:href="@{/specifications(teamId=${specification.team.id})}">
+        <i class="bi bi-arrow-left"></i>
             <span th:text="${specification.name}">Spec Name</span>
             <span class="badge bg-light text-dark ms-2" th:text="'v' + ${specification.versionString}">v1.0.0</span>
             <span class="badge ms-1"
