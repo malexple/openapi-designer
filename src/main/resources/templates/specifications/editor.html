@@ -17,11 +17,11 @@
     <style>
         body { overflow: hidden; }
         .editor-container { height: calc(100vh - 120px); }
-        .CodeMirror { height: 100% !important; font-size: 14px; }
-        #previewFrame { width: 100%; height: 100%; border: none; }
-        .toolbar-btn { margin-right: 4px; }
-        /* Swagger UI fix */
+        .CodeMirror { height: 100% !important; font-size: 13px; }
         #swagger-ui { height: 100%; overflow: auto; }
+        .toolbar-btn { margin-right: 4px; }
+        .endpoint-card:hover { background-color: #e9ecef; }
+        .endpoint-card .badge { font-size: 0.65rem; }
     </style>
 </head>
 <body>
@@ -83,8 +83,18 @@
 <div class="container-fluid editor-container">
     <div class="row h-100">
         <!-- Code Editor -->
-        <div class="col-6 h-100 p-0 border-end">
+        <div class="col-4 h-100 p-0 border-end">
             <textarea id="codeEditor" th:text="${specification.content}"></textarea>
+        </div>
+        <!-- Endpoints Panel -->
+        <div class="col-2 h-100 p-0 border-end bg-light" style="overflow-y: auto;">
+            <div class="p-2">
+                <h6 class="mb-2"><i class="bi bi-signpost-2"></i> Endpoints</h6>
+                <div id="endpointsList"></div>
+                <hr class="my-2">
+                <h6 class="mb-2"><i class="bi bi-diagram-3"></i> Schemas</h6>
+                <div id="schemasList"></div>
+            </div>
         </div>
         <!-- Preview -->
         <div class="col-6 h-100 p-0 overflow-auto" id="previewContainer">
@@ -106,9 +116,9 @@
     </div>
 </div>
 
-<!-- Wizard Modal -->
+<!-- Wizard Modal - расширенный -->
 <div class="modal fade" id="wizardModal" tabindex="-1">
-    <div class="modal-dialog modal-lg">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
         <div class="modal-content">
             <div class="modal-header">
                 <h5 class="modal-title" id="wizardTitle"></h5>
@@ -117,7 +127,12 @@
             <div class="modal-body" id="wizardContent"></div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Отмена</button>
-                <button type="button" class="btn btn-primary" onclick="applyWizard()">Применить</button>
+                <button type="button" class="btn btn-danger" id="wizardDeleteBtn" style="display:none;" onclick="deleteCurrentItem()">
+                    <i class="bi bi-trash"></i> Удалить
+                </button>
+                <button type="button" class="btn btn-primary" onclick="applyWizard()">
+                    <i class="bi bi-check-lg"></i> Применить
+                </button>
             </div>
         </div>
     </div>
@@ -147,9 +162,12 @@
     /*<![CDATA[*/
     const specId = /*[[${specification.id}]]*/ null;
     let currentWizardType = null;
+    let currentEditPath = null;  // для редактирования существующего endpoint
+    let currentEditMethod = null;
+    let currentEditSchema = null;
     let editor = null;
 
-    // CSRF токен - безопасное получение
+    // CSRF
     function getCsrfToken() {
         const meta = document.querySelector('meta[name="_csrf"]');
         return meta ? meta.getAttribute('content') : null;
@@ -160,23 +178,17 @@
         return meta ? meta.getAttribute('content') : 'X-CSRF-TOKEN';
     }
 
-    // Вспомогательная функция для fetch с CSRF
     function fetchWithCsrf(url, options = {}) {
         const headers = options.headers || {};
         const csrfToken = getCsrfToken();
         const csrfHeader = getCsrfHeader();
-
-        if (csrfToken) {
-            headers[csrfHeader] = csrfToken;
-        }
+        if (csrfToken) headers[csrfHeader] = csrfToken;
         headers['Content-Type'] = 'application/json';
-
         return fetch(url, { ...options, headers });
     }
 
-    // Инициализация при загрузке страницы
+    // Инициализация
     document.addEventListener('DOMContentLoaded', function() {
-        // Initialize CodeMirror
         editor = CodeMirror.fromTextArea(document.getElementById('codeEditor'), {
             mode: document.getElementById('formatSelect').value === 'YAML' ? 'yaml' : 'javascript',
             theme: 'dracula',
@@ -185,50 +197,669 @@
             tabSize: 2
         });
 
-        // Update preview on change (debounced)
         let updateTimeout;
         editor.on('change', function() {
             clearTimeout(updateTimeout);
-            updateTimeout = setTimeout(updatePreview, 500);
+            updateTimeout = setTimeout(function() {
+                updatePreview();
+                updateSidebar();
+            }, 500);
         });
 
-        // Format change handler
         document.getElementById('formatSelect').addEventListener('change', handleFormatChange);
 
-        // Initial preview - с небольшой задержкой для гарантии загрузки
-        setTimeout(updatePreview, 100);
+        setTimeout(function() {
+            updatePreview();
+            updateSidebar();
+        }, 100);
     });
+
+    // Получить спецификацию как объект
+    function getSpec() {
+        try {
+            const content = editor.getValue();
+            if (document.getElementById('formatSelect').value === 'YAML') {
+                return jsyaml.load(content);
+            } else {
+                return JSON.parse(content);
+            }
+        } catch (e) {
+            return null;
+        }
+    }
+
+    // Сохранить спецификацию обратно в редактор
+    function setSpec(spec) {
+        if (document.getElementById('formatSelect').value === 'YAML') {
+            editor.setValue(jsyaml.dump(spec, { indent: 2, lineWidth: -1 }));
+        } else {
+            editor.setValue(JSON.stringify(spec, null, 2));
+        }
+    }
+
+    // Получить список схем из спецификации
+    function getSchemaNames() {
+        const spec = getSpec();
+        if (spec && spec.components && spec.components.schemas) {
+            return Object.keys(spec.components.schemas);
+        }
+        return [];
+    }
+
+    // Обновление боковой панели
+    function updateSidebar() {
+        const spec = getSpec();
+        if (!spec) return;
+
+        // Endpoints
+        let endpointsHtml = '';
+        if (spec.paths) {
+            Object.keys(spec.paths).forEach(function(path) {
+                const pathItem = spec.paths[path];
+                ['get', 'post', 'put', 'patch', 'delete'].forEach(function(method) {
+                    if (pathItem[method]) {
+                        const op = pathItem[method];
+                        const methodClass = {
+                            'get': 'bg-primary',
+                            'post': 'bg-success',
+                            'put': 'bg-warning text-dark',
+                            'patch': 'bg-info text-dark',
+                            'delete': 'bg-danger'
+                        }[method];
+                        endpointsHtml += '<div class="card mb-1 endpoint-card" style="cursor:pointer;" ' +
+                            'onclick="editEndpoint(\'' + path.replace(/'/g, "\\'") + '\', \'' + method + '\')">' +
+                            '<div class="card-body p-2">' +
+                            '<span class="badge ' + methodClass + ' me-1">' + method.toUpperCase() + '</span>' +
+                            '<small class="text-break">' + path + '</small>' +
+                            (op.summary ? '<br><small class="text-muted">' + op.summary + '</small>' : '') +
+                            '</div></div>';
+                    }
+                });
+            });
+        }
+        document.getElementById('endpointsList').innerHTML = endpointsHtml || '<small class="text-muted">Нет endpoints</small>';
+
+        // Schemas
+        let schemasHtml = '';
+        if (spec.components && spec.components.schemas) {
+            Object.keys(spec.components.schemas).forEach(function(name) {
+                schemasHtml += '<div class="card mb-1" style="cursor:pointer;" onclick="editSchema(\'' + name + '\')">' +
+                    '<div class="card-body p-2">' +
+                    '<i class="bi bi-braces"></i> <small>' + name + '</small>' +
+                    '</div></div>';
+            });
+        }
+        document.getElementById('schemasList').innerHTML = schemasHtml || '<small class="text-muted">Нет schemas</small>';
+    }
 
     function updatePreview() {
         if (!editor) return;
-
-        try {
-            const content = editor.getValue();
-            if (!content || !content.trim()) return;
-
-            let spec;
-            if (document.getElementById('formatSelect').value === 'YAML') {
-                spec = jsyaml.load(content);
-            } else {
-                spec = JSON.parse(content);
-            }
-
-            if (spec) {
-                SwaggerUIBundle({
-                    spec: spec,
-                    dom_id: '#swagger-ui',
-                    presets: [SwaggerUIBundle.presets.apis],
-                    layout: 'BaseLayout',
-                    deepLinking: false,
-                    showExtensions: true,
-                    showCommonExtensions: true
-                });
-            }
-        } catch (e) {
-            // Игнорируем ошибки парсинга во время набора
-            console.debug('Preview parse error:', e.message);
+        const spec = getSpec();
+        if (spec) {
+            SwaggerUIBundle({
+                spec: spec,
+                dom_id: '#swagger-ui',
+                presets: [SwaggerUIBundle.presets.apis],
+                layout: 'BaseLayout',
+                deepLinking: false
+            });
         }
     }
+
+    // ==================== ENDPOINT WIZARD ====================
+
+    // Парсинг path-параметров из пути
+    function parsePathParams(path) {
+        const regex = /\{([^}]+)\}/g;
+        const params = [];
+        let match;
+        while ((match = regex.exec(path)) !== null) {
+            params.push(match[1]);
+        }
+        return params;
+    }
+
+    // Открыть wizard для нового endpoint
+    function openWizard(type) {
+        currentWizardType = type;
+        currentEditPath = null;
+        currentEditMethod = null;
+        currentEditSchema = null;
+        document.getElementById('wizardDeleteBtn').style.display = 'none';
+
+        if (type === 'endpoint') {
+            document.getElementById('wizardTitle').textContent = 'Добавить Endpoint';
+            document.getElementById('wizardContent').innerHTML = getEndpointForm(null, null);
+            setupPathParamWatcher();
+        } else {
+            document.getElementById('wizardTitle').textContent = 'Добавить Schema';
+            document.getElementById('wizardContent').innerHTML = getSchemaForm(null);
+        }
+
+        new bootstrap.Modal(document.getElementById('wizardModal')).show();
+    }
+
+    // Редактировать существующий endpoint
+    function editEndpoint(path, method) {
+        const spec = getSpec();
+        if (!spec || !spec.paths || !spec.paths[path] || !spec.paths[path][method]) return;
+
+        currentWizardType = 'endpoint';
+        currentEditPath = path;
+        currentEditMethod = method;
+        document.getElementById('wizardDeleteBtn').style.display = 'inline-block';
+
+        const operation = spec.paths[path][method];
+        document.getElementById('wizardTitle').textContent = 'Редактировать Endpoint';
+        document.getElementById('wizardContent').innerHTML = getEndpointForm(path, method, operation, spec);
+        setupPathParamWatcher();
+
+        new bootstrap.Modal(document.getElementById('wizardModal')).show();
+    }
+
+    // Редактировать существующую schema
+    function editSchema(name) {
+        const spec = getSpec();
+        if (!spec || !spec.components || !spec.components.schemas || !spec.components.schemas[name]) return;
+
+        currentWizardType = 'schema';
+        currentEditSchema = name;
+        document.getElementById('wizardDeleteBtn').style.display = 'inline-block';
+
+        const schema = spec.components.schemas[name];
+        document.getElementById('wizardTitle').textContent = 'Редактировать Schema: ' + name;
+        document.getElementById('wizardContent').innerHTML = getSchemaForm(name, schema);
+
+        new bootstrap.Modal(document.getElementById('wizardModal')).show();
+    }
+
+    // Форма для endpoint
+    function getEndpointForm(path, method, operation, spec) {
+        operation = operation || {};
+        const pathParams = path ? parsePathParams(path) : [];
+        const existingParams = operation.parameters || [];
+        const schemas = getSchemaNames();
+
+        // Получаем текущие response schemas
+        let response200Schema = '';
+        let responseErrorSchema = '';
+        if (operation.responses) {
+            if (operation.responses['200'] && operation.responses['200'].content) {
+                const content = operation.responses['200'].content['application/json'];
+                if (content && content.schema && content.schema['$ref']) {
+                    response200Schema = content.schema['$ref'].replace('#/components/schemas/', '');
+                }
+            }
+            if (operation.responses['400'] && operation.responses['400'].content) {
+                const content = operation.responses['400'].content['application/json'];
+                if (content && content.schema && content.schema['$ref']) {
+                    responseErrorSchema = content.schema['$ref'].replace('#/components/schemas/', '');
+                }
+            }
+        }
+
+        let html = '<div class="row">' +
+            '<div class="col-md-8 mb-3">' +
+            '<label class="form-label">Путь <span class="text-danger">*</span></label>' +
+            '<input type="text" class="form-control" id="wizPath" value="' + (path || '') + '" ' +
+            'placeholder="/api/users/{id}" ' + (path ? 'readonly' : '') + '>' +
+            '<small class="text-muted">Используйте {param} для path-параметров</small>' +
+            '</div>' +
+            '<div class="col-md-4 mb-3">' +
+            '<label class="form-label">Метод</label>' +
+            '<select class="form-select" id="wizMethod" ' + (method ? 'disabled' : '') + '>' +
+            '<option value="get"' + (method === 'get' ? ' selected' : '') + '>GET</option>' +
+            '<option value="post"' + (method === 'post' ? ' selected' : '') + '>POST</option>' +
+            '<option value="put"' + (method === 'put' ? ' selected' : '') + '>PUT</option>' +
+            '<option value="patch"' + (method === 'patch' ? ' selected' : '') + '>PATCH</option>' +
+            '<option value="delete"' + (method === 'delete' ? ' selected' : '') + '>DELETE</option>' +
+            '</select></div></div>';
+
+        html += '<div class="mb-3">' +
+            '<label class="form-label">Краткое описание (Summary)</label>' +
+            '<input type="text" class="form-control" id="wizSummary" value="' + (operation.summary || '') + '" ' +
+            'placeholder="Получить пользователя по ID"></div>';
+
+        html += '<div class="mb-3">' +
+            '<label class="form-label">Operation ID</label>' +
+            '<input type="text" class="form-control" id="wizOperationId" value="' + (operation.operationId || '') + '" ' +
+            'placeholder="getUserById">' +
+            '<small class="text-muted">Уникальный идентификатор операции для генерации кода</small></div>';
+
+        html += '<div class="mb-3">' +
+            '<label class="form-label">Tags (через запятую)</label>' +
+            '<input type="text" class="form-control" id="wizTags" value="' + (operation.tags ? operation.tags.join(', ') : '') + '" ' +
+            'placeholder="users, admin"></div>';
+
+        // Path Parameters
+        html += '<div id="pathParamsSection">' + generatePathParamsHtml(pathParams, existingParams) + '</div>';
+
+        // Query Parameters
+        html += '<div class="mb-3">' +
+            '<label class="form-label">Query параметры</label>' +
+            '<div id="queryParamsContainer">';
+
+        const queryParams = existingParams.filter(p => p.in === 'query');
+        if (queryParams.length > 0) {
+            queryParams.forEach(function(p, i) {
+                html += getQueryParamRow(i, p);
+            });
+        }
+        html += '</div>' +
+            '<button type="button" class="btn btn-sm btn-outline-secondary mt-1" onclick="addQueryParam()">' +
+            '<i class="bi bi-plus"></i> Добавить query параметр</button></div>';
+
+        // Request Body (для POST, PUT, PATCH)
+        html += '<div class="mb-3" id="requestBodySection">' +
+            '<label class="form-label">Request Body Schema</label>' +
+            '<select class="form-select" id="wizRequestBody">' +
+            '<option value="">-- Нет --</option>';
+        schemas.forEach(function(s) {
+            const selected = operation.requestBody &&
+                operation.requestBody.content &&
+                operation.requestBody.content['application/json'] &&
+                operation.requestBody.content['application/json'].schema &&
+                operation.requestBody.content['application/json'].schema['$ref'] === '#/components/schemas/' + s;
+            html += '<option value="' + s + '"' + (selected ? ' selected' : '') + '>' + s + '</option>';
+        });
+        html += '<option value="__new__">+ Создать новую схему...</option>' +
+            '</select></div>';
+
+        // Responses
+        html += '<hr><h6>Responses</h6>';
+
+        // 200 Response
+        html += '<div class="row mb-3">' +
+            '<div class="col-md-2"><span class="badge bg-success">200</span> OK</div>' +
+            '<div class="col-md-5">' +
+            '<input type="text" class="form-control form-control-sm" id="wizResponse200Desc" ' +
+            'value="' + (operation.responses && operation.responses['200'] ? (operation.responses['200'].description || '') : 'Успешный ответ') + '" ' +
+            'placeholder="Описание"></div>' +
+            '<div class="col-md-5">' +
+            '<select class="form-select form-select-sm" id="wizResponse200Schema">' +
+            '<option value="">-- Нет схемы --</option>';
+        schemas.forEach(function(s) {
+            html += '<option value="' + s + '"' + (s === response200Schema ? ' selected' : '') + '>' + s + '</option>';
+        });
+        html += '<option value="__new__">+ Создать новую схему...</option>' +
+            '</select></div></div>';
+
+        // 400 Response
+        html += '<div class="row mb-3">' +
+            '<div class="col-md-2"><span class="badge bg-warning text-dark">400</span> Error</div>' +
+            '<div class="col-md-5">' +
+            '<input type="text" class="form-control form-control-sm" id="wizResponse400Desc" ' +
+            'value="' + (operation.responses && operation.responses['400'] ? (operation.responses['400'].description || '') : 'Ошибка валидации') + '" ' +
+            'placeholder="Описание"></div>' +
+            '<div class="col-md-5">' +
+            '<select class="form-select form-select-sm" id="wizResponse400Schema">' +
+            '<option value="">-- Нет схемы --</option>';
+        schemas.forEach(function(s) {
+            html += '<option value="' + s + '"' + (s === responseErrorSchema ? ' selected' : '') + '>' + s + '</option>';
+        });
+        html += '<option value="__new__">+ Создать новую схему...</option>' +
+            '</select></div></div>';
+
+        // 404 Response
+        html += '<div class="row mb-3">' +
+            '<div class="col-md-2"><span class="badge bg-secondary">404</span> Not Found</div>' +
+            '<div class="col-md-10">' +
+            '<div class="form-check">' +
+            '<input class="form-check-input" type="checkbox" id="wizResponse404" ' +
+            (operation.responses && operation.responses['404'] ? 'checked' : '') + '>' +
+            '<label class="form-check-label">Добавить 404 ответ</label></div></div></div>';
+
+        return html;
+    }
+
+    // Генерация HTML для path-параметров
+    function generatePathParamsHtml(pathParams, existingParams) {
+        if (pathParams.length === 0) return '';
+
+        let html = '<div class="mb-3"><label class="form-label">Path параметры</label>' +
+            '<div class="table-responsive"><table class="table table-sm table-bordered">' +
+            '<thead><tr><th>Параметр</th><th>Тип</th><th>Описание</th><th>Обязательный</th></tr></thead><tbody>';
+
+        pathParams.forEach(function(param) {
+            const existing = existingParams.find(p => p.name === param && p.in === 'path') || {};
+            html += '<tr>' +
+                '<td><code>{' + param + '}</code><input type="hidden" class="path-param-name" value="' + param + '"></td>' +
+                '<td><select class="form-select form-select-sm path-param-type">' +
+                '<option value="string"' + (existing.schema && existing.schema.type === 'string' ? ' selected' : '') + '>string</option>' +
+                '<option value="integer"' + (existing.schema && existing.schema.type === 'integer' ? ' selected' : '') + '>integer</option>' +
+                '<option value="number"' + (existing.schema && existing.schema.type === 'number' ? ' selected' : '') + '>number</option>' +
+                '<option value="boolean"' + (existing.schema && existing.schema.type === 'boolean' ? ' selected' : '') + '>boolean</option>' +
+                '</select></td>' +
+                '<td><input type="text" class="form-control form-control-sm path-param-desc" ' +
+                'value="' + (existing.description || '') + '" placeholder="ID пользователя"></td>' +
+                '<td class="text-center"><input type="checkbox" class="form-check-input path-param-required" checked disabled></td>' +
+                '</tr>';
+        });
+
+        html += '</tbody></table></div></div>';
+        return html;
+    }
+
+    // Следить за изменением пути
+    function setupPathParamWatcher() {
+        const pathInput = document.getElementById('wizPath');
+        if (!pathInput || pathInput.readOnly) return;
+
+        pathInput.addEventListener('input', function() {
+            const pathParams = parsePathParams(this.value);
+            document.getElementById('pathParamsSection').innerHTML = generatePathParamsHtml(pathParams, []);
+        });
+    }
+
+    // Query parameter row
+    function getQueryParamRow(index, param) {
+        param = param || {};
+        return '<div class="row mb-1 query-param-row">' +
+            '<div class="col-3"><input type="text" class="form-control form-control-sm query-param-name" ' +
+            'value="' + (param.name || '') + '" placeholder="name"></div>' +
+            '<div class="col-2"><select class="form-select form-select-sm query-param-type">' +
+            '<option value="string"' + (param.schema && param.schema.type === 'string' ? ' selected' : '') + '>string</option>' +
+            '<option value="integer"' + (param.schema && param.schema.type === 'integer' ? ' selected' : '') + '>integer</option>' +
+            '<option value="boolean"' + (param.schema && param.schema.type === 'boolean' ? ' selected' : '') + '>boolean</option>' +
+            '<option value="array"' + (param.schema && param.schema.type === 'array' ? ' selected' : '') + '>array</option>' +
+            '</select></div>' +
+            '<div class="col-4"><input type="text" class="form-control form-control-sm query-param-desc" ' +
+            'value="' + (param.description || '') + '" placeholder="Описание"></div>' +
+            '<div class="col-2 text-center"><input type="checkbox" class="form-check-input query-param-required" ' +
+            (param.required ? 'checked' : '') + '></div>' +
+            '<div class="col-1"><button type="button" class="btn btn-sm btn-outline-danger" onclick="this.closest(\'.query-param-row\').remove()">' +
+            '<i class="bi bi-x"></i></button></div></div>';
+    }
+
+    function addQueryParam() {
+        const container = document.getElementById('queryParamsContainer');
+        const count = container.querySelectorAll('.query-param-row').length;
+        container.insertAdjacentHTML('beforeend', getQueryParamRow(count, {}));
+    }
+
+    // ==================== SCHEMA WIZARD ====================
+
+    function getSchemaForm(name, schema) {
+        schema = schema || { type: 'object', properties: {} };
+        const properties = schema.properties || {};
+
+        let html = '<div class="mb-3">' +
+            '<label class="form-label">Название схемы <span class="text-danger">*</span></label>' +
+            '<input type="text" class="form-control" id="wizSchemaName" value="' + (name || '') + '" ' +
+            'placeholder="User" ' + (name ? 'readonly' : '') + '></div>';
+
+        html += '<div class="mb-3">' +
+            '<label class="form-label">Описание</label>' +
+            '<input type="text" class="form-control" id="wizSchemaDesc" value="' + (schema.description || '') + '" ' +
+            'placeholder="Модель пользователя"></div>';
+
+        html += '<div class="mb-3">' +
+            '<label class="form-label">Свойства</label>' +
+            '<div id="schemaPropsContainer">';
+
+        Object.keys(properties).forEach(function(propName, i) {
+            html += getSchemaPropertyRow(i, propName, properties[propName], schema.required);
+        });
+
+        html += '</div>' +
+            '<button type="button" class="btn btn-sm btn-outline-secondary mt-1" onclick="addSchemaProperty()">' +
+            '<i class="bi bi-plus"></i> Добавить свойство</button></div>';
+
+        return html;
+    }
+
+    function getSchemaPropertyRow(index, name, prop, requiredList) {
+        prop = prop || {};
+        requiredList = requiredList || [];
+        const isRequired = requiredList.includes(name);
+        const schemas = getSchemaNames();
+
+        return '<div class="row mb-1 schema-prop-row">' +
+            '<div class="col-3"><input type="text" class="form-control form-control-sm prop-name" ' +
+            'value="' + (name || '') + '" placeholder="id"></div>' +
+            '<div class="col-2"><select class="form-select form-select-sm prop-type" onchange="toggleRefSelect(this)">' +
+            '<option value="string"' + (prop.type === 'string' ? ' selected' : '') + '>string</option>' +
+            '<option value="integer"' + (prop.type === 'integer' ? ' selected' : '') + '>integer</option>' +
+            '<option value="number"' + (prop.type === 'number' ? ' selected' : '') + '>number</option>' +
+            '<option value="boolean"' + (prop.type === 'boolean' ? ' selected' : '') + '>boolean</option>' +
+            '<option value="array"' + (prop.type === 'array' ? ' selected' : '') + '>array</option>' +
+            '<option value="$ref"' + (prop['$ref'] ? ' selected' : '') + '>$ref (ссылка)</option>' +
+            '</select></div>' +
+            '<div class="col-2 ref-select-col" style="' + (prop['$ref'] ? '' : 'display:none') + '">' +
+            '<select class="form-select form-select-sm prop-ref">' +
+            schemas.map(s => '<option value="' + s + '"' + (prop['$ref'] === '#/components/schemas/' + s ? ' selected' : '') + '>' + s + '</option>').join('') +
+            '</select></div>' +
+            '<div class="col-3"><input type="text" class="form-control form-control-sm prop-desc" ' +
+            'value="' + (prop.description || '') + '" placeholder="Описание"></div>' +
+            '<div class="col-1 text-center"><input type="checkbox" class="form-check-input prop-required" ' +
+            (isRequired ? 'checked' : '') + '></div>' +
+            '<div class="col-1"><button type="button" class="btn btn-sm btn-outline-danger" onclick="this.closest(\'.schema-prop-row\').remove()">' +
+            '<i class="bi bi-x"></i></button></div></div>';
+    }
+
+    function addSchemaProperty() {
+        const container = document.getElementById('schemaPropsContainer');
+        const count = container.querySelectorAll('.schema-prop-row').length;
+        container.insertAdjacentHTML('beforeend', getSchemaPropertyRow(count, '', {}, []));
+    }
+
+    function toggleRefSelect(select) {
+        const row = select.closest('.schema-prop-row');
+        const refCol = row.querySelector('.ref-select-col');
+        refCol.style.display = select.value === '$ref' ? '' : 'none';
+    }
+
+    // ==================== APPLY WIZARD ====================
+
+    function applyWizard() {
+        try {
+            let spec = getSpec();
+            if (!spec) {
+                showToast('error', 'Ошибка парсинга спецификации');
+                return;
+            }
+
+            if (currentWizardType === 'endpoint') {
+                applyEndpointWizard(spec);
+            } else {
+                applySchemaWizard(spec);
+            }
+
+            setSpec(spec);
+            bootstrap.Modal.getInstance(document.getElementById('wizardModal')).hide();
+            showToast('success', 'Сохранено!');
+            updateSidebar();
+            updatePreview();
+        } catch (e) {
+            showToast('error', 'Ошибка: ' + e.message);
+        }
+    }
+
+    function applyEndpointWizard(spec) {
+        const path = document.getElementById('wizPath').value.trim();
+        const method = (document.getElementById('wizMethod').value || 'get').toLowerCase();
+
+        if (!path) {
+            throw new Error('Укажите путь');
+        }
+
+        if (!path.startsWith('/')) {
+            throw new Error('Путь должен начинаться с /');
+        }
+
+        if (!spec.paths) spec.paths = {};
+        if (!spec.paths[path]) spec.paths[path] = {};
+
+        // Собираем параметры
+        const parameters = [];
+
+        // Path params
+        document.querySelectorAll('.path-param-name').forEach(function(input, i) {
+            const row = input.closest('tr');
+            parameters.push({
+                name: input.value,
+                in: 'path',
+                required: true,
+                description: row.querySelector('.path-param-desc').value || '',
+                schema: { type: row.querySelector('.path-param-type').value }
+            });
+        });
+
+        // Query params
+        document.querySelectorAll('.query-param-row').forEach(function(row) {
+            const name = row.querySelector('.query-param-name').value.trim();
+            if (name) {
+                parameters.push({
+                    name: name,
+                    in: 'query',
+                    required: row.querySelector('.query-param-required').checked,
+                    description: row.querySelector('.query-param-desc').value || '',
+                    schema: { type: row.querySelector('.query-param-type').value }
+                });
+            }
+        });
+
+        // Responses
+        const responses = {};
+
+        const resp200Desc = document.getElementById('wizResponse200Desc').value || 'Успешный ответ';
+        const resp200Schema = document.getElementById('wizResponse200Schema').value;
+        responses['200'] = { description: resp200Desc };
+        if (resp200Schema && resp200Schema !== '__new__') {
+            responses['200'].content = {
+                'application/json': {
+                    schema: { '$ref': '#/components/schemas/' + resp200Schema }
+                }
+            };
+        }
+
+        const resp400Desc = document.getElementById('wizResponse400Desc').value || 'Ошибка';
+        const resp400Schema = document.getElementById('wizResponse400Schema').value;
+        if (resp400Schema && resp400Schema !== '__new__') {
+            responses['400'] = {
+                description: resp400Desc,
+                content: {
+                    'application/json': {
+                        schema: { '$ref': '#/components/schemas/' + resp400Schema }
+                    }
+                }
+            };
+        } else {
+            responses['400'] = { description: resp400Desc };
+        }
+
+        if (document.getElementById('wizResponse404').checked) {
+            responses['404'] = { description: 'Не найдено' };
+        }
+
+        // Request body
+        let requestBody = undefined;
+        const requestBodySchema = document.getElementById('wizRequestBody').value;
+        if (requestBodySchema && requestBodySchema !== '__new__' && ['post', 'put', 'patch'].includes(method)) {
+            requestBody = {
+                required: true,
+                content: {
+                    'application/json': {
+                        schema: { '$ref': '#/components/schemas/' + requestBodySchema }
+                    }
+                }
+            };
+        }
+
+        // Собираем operation
+        const operation = {
+            summary: document.getElementById('wizSummary').value || '',
+            operationId: document.getElementById('wizOperationId').value || '',
+            tags: document.getElementById('wizTags').value.split(',').map(t => t.trim()).filter(t => t),
+            responses: responses
+        };
+
+        if (parameters.length > 0) {
+            operation.parameters = parameters;
+        }
+
+        if (requestBody) {
+            operation.requestBody = requestBody;
+        }
+
+        spec.paths[path][method] = operation;
+    }
+
+    function applySchemaWizard(spec) {
+        const name = document.getElementById('wizSchemaName').value.trim();
+        if (!name) {
+            throw new Error('Укажите название схемы');
+        }
+
+        if (!spec.components) spec.components = {};
+        if (!spec.components.schemas) spec.components.schemas = {};
+
+        const properties = {};
+        const required = [];
+
+        document.querySelectorAll('.schema-prop-row').forEach(function(row) {
+            const propName = row.querySelector('.prop-name').value.trim();
+            if (!propName) return;
+
+            const propType = row.querySelector('.prop-type').value;
+            const propDesc = row.querySelector('.prop-desc').value;
+            const propRequired = row.querySelector('.prop-required').checked;
+
+            if (propType === '$ref') {
+                const refName = row.querySelector('.prop-ref').value;
+                properties[propName] = { '$ref': '#/components/schemas/' + refName };
+            } else {
+                properties[propName] = { type: propType };
+            }
+
+            if (propDesc) {
+                properties[propName].description = propDesc;
+            }
+
+            if (propRequired) {
+                required.push(propName);
+            }
+        });
+
+        const schema = {
+            type: 'object',
+            properties: properties
+        };
+
+        const desc = document.getElementById('wizSchemaDesc').value;
+        if (desc) schema.description = desc;
+        if (required.length > 0) schema.required = required;
+
+        spec.components.schemas[name] = schema;
+    }
+
+    // Удаление текущего элемента
+    function deleteCurrentItem() {
+        if (!confirm('Удалить?')) return;
+
+        try {
+            let spec = getSpec();
+
+            if (currentWizardType === 'endpoint' && currentEditPath && currentEditMethod) {
+                delete spec.paths[currentEditPath][currentEditMethod];
+                if (Object.keys(spec.paths[currentEditPath]).length === 0) {
+                    delete spec.paths[currentEditPath];
+                }
+            } else if (currentWizardType === 'schema' && currentEditSchema) {
+                delete spec.components.schemas[currentEditSchema];
+            }
+
+            setSpec(spec);
+            bootstrap.Modal.getInstance(document.getElementById('wizardModal')).hide();
+            showToast('success', 'Удалено!');
+            updateSidebar();
+            updatePreview();
+        } catch (e) {
+            showToast('error', 'Ошибка: ' + e.message);
+        }
+    }
+
+    // ==================== OTHER FUNCTIONS ====================
 
     async function handleFormatChange() {
         const select = document.getElementById('formatSelect');
@@ -246,17 +877,17 @@
             });
 
             const result = await response.json();
-
             if (result.content) {
                 editor.setValue(result.content);
                 editor.setOption('mode', newFormat === 'YAML' ? 'yaml' : 'javascript');
                 updatePreview();
-            } else if (result.message) {
-                showToast('error', result.message);
+                updateSidebar();
+            } else {
+                showToast('error', result.message || 'Ошибка конвертации');
                 select.value = currentFormat;
             }
         } catch (e) {
-            showToast('error', 'Ошибка конвертации: ' + e.message);
+            showToast('error', 'Ошибка: ' + e.message);
             select.value = currentFormat;
         }
     }
@@ -268,26 +899,20 @@
                 body: JSON.stringify({
                     content: editor.getValue(),
                     format: document.getElementById('formatSelect').value,
-                    versionChange: {
-                        versionType: versionType
-                    }
+                    versionChange: { versionType: versionType }
                 })
             });
 
             const result = await response.json();
-
             if (result.success) {
                 showToast('success', 'Сохранено! Версия: ' + result.version);
-                // Update version badge
                 const badge = document.querySelector('.badge.bg-light');
-                if (badge) {
-                    badge.textContent = 'v' + result.version;
-                }
+                if (badge) badge.textContent = 'v' + result.version;
             } else {
                 showToast('error', result.message || 'Ошибка сохранения');
             }
         } catch (e) {
-            showToast('error', 'Ошибка сети: ' + e.message);
+            showToast('error', 'Ошибка: ' + e.message);
         }
     }
 
@@ -304,7 +929,7 @@
             const result = await response.json();
             displayValidationResults(result);
         } catch (e) {
-            showToast('error', 'Ошибка валидации: ' + e.message);
+            showToast('error', 'Ошибка: ' + e.message);
         }
     }
 
@@ -342,13 +967,9 @@
 
     async function generateLink() {
         try {
-            const response = await fetchWithCsrf('/specifications/' + specId + '/generate-link', {
-                method: 'POST'
-            });
-
+            const response = await fetchWithCsrf('/specifications/' + specId + '/generate-link', { method: 'POST' });
             const result = await response.json();
             const fullUrl = window.location.origin + result.fullUrl;
-
             await navigator.clipboard.writeText(fullUrl);
             showToast('success', 'Ссылка скопирована: ' + fullUrl);
         } catch (e) {
@@ -357,124 +978,23 @@
     }
 
     function submitForReview() {
-        if (confirm('Отправить спецификацию на ревью?')) {
-            // Создаём форму для отправки с CSRF
-            const form = document.createElement('form');
-            form.method = 'POST';
-            form.action = '/specifications/' + specId + '/submit-review';
+        if (!confirm('Отправить спецификацию на ревью?')) return;
 
-            const csrfToken = getCsrfToken();
-            if (csrfToken) {
-                const csrfInput = document.createElement('input');
-                csrfInput.type = 'hidden';
-                csrfInput.name = '_csrf';
-                csrfInput.value = csrfToken;
-                form.appendChild(csrfInput);
-            }
+        const form = document.createElement('form');
+        form.method = 'POST';
+        form.action = '/specifications/' + specId + '/submit-review';
 
-            document.body.appendChild(form);
-            form.submit();
+        const csrf = getCsrfToken();
+        if (csrf) {
+            const input = document.createElement('input');
+            input.type = 'hidden';
+            input.name = '_csrf';
+            input.value = csrf;
+            form.appendChild(input);
         }
-    }
 
-    function openWizard(type) {
-        currentWizardType = type;
-        document.getElementById('wizardTitle').textContent = type === 'endpoint' ? 'Добавить Endpoint' : 'Добавить Schema';
-        document.getElementById('wizardContent').innerHTML = getWizardForm(type);
-        new bootstrap.Modal(document.getElementById('wizardModal')).show();
-    }
-
-    function getWizardForm(type) {
-        if (type === 'endpoint') {
-            return '<div class="mb-3">' +
-                '<label class="form-label">Путь</label>' +
-                '<input type="text" class="form-control" id="wizPath" placeholder="/api/users/{id}">' +
-                '</div>' +
-                '<div class="mb-3">' +
-                '<label class="form-label">Метод</label>' +
-                '<select class="form-select" id="wizMethod">' +
-                '<option value="get">GET</option><option value="post">POST</option>' +
-                '<option value="put">PUT</option><option value="patch">PATCH</option><option value="delete">DELETE</option>' +
-                '</select></div>' +
-                '<div class="mb-3"><label class="form-label">Summary</label>' +
-                '<input type="text" class="form-control" id="wizSummary" placeholder="Получить пользователя по ID"></div>' +
-                '<div class="mb-3"><label class="form-label">Operation ID</label>' +
-                '<input type="text" class="form-control" id="wizOperationId" placeholder="getUserById"></div>' +
-                '<div class="mb-3"><label class="form-label">Tags (через запятую)</label>' +
-                '<input type="text" class="form-control" id="wizTags" placeholder="users"></div>';
-        } else {
-            return '<div class="mb-3"><label class="form-label">Название схемы</label>' +
-                '<input type="text" class="form-control" id="wizSchemaName" placeholder="User"></div>' +
-                '<div class="mb-3"><label class="form-label">Тип</label>' +
-                '<select class="form-select" id="wizSchemaType">' +
-                '<option value="object">Object</option><option value="array">Array</option><option value="string">String (enum)</option>' +
-                '</select></div>' +
-                '<div class="mb-3"><label class="form-label">Свойства (JSON)</label>' +
-                '<textarea class="form-control" id="wizProperties" rows="5" placeholder=\'{"id": {"type": "integer"}, "name": {"type": "string"}}\'></textarea></div>';
-        }
-    }
-
-    function applyWizard() {
-        try {
-            let content = editor.getValue();
-            let spec = jsyaml.load(content);
-
-            if (currentWizardType === 'endpoint') {
-                const path = document.getElementById('wizPath').value;
-                const method = document.getElementById('wizMethod').value;
-
-                if (!path) {
-                    showToast('error', 'Укажите путь');
-                    return;
-                }
-
-                if (!spec.paths) spec.paths = {};
-                if (!spec.paths[path]) spec.paths[path] = {};
-
-                spec.paths[path][method] = {
-                    summary: document.getElementById('wizSummary').value || '',
-                    operationId: document.getElementById('wizOperationId').value || '',
-                    tags: document.getElementById('wizTags').value.split(',').map(t => t.trim()).filter(t => t),
-                    responses: {
-                        '200': { description: 'Successful response' }
-                    }
-                };
-            } else {
-                const schemaName = document.getElementById('wizSchemaName').value;
-                const schemaType = document.getElementById('wizSchemaType').value;
-
-                if (!schemaName) {
-                    showToast('error', 'Укажите название схемы');
-                    return;
-                }
-
-                if (!spec.components) spec.components = {};
-                if (!spec.components.schemas) spec.components.schemas = {};
-
-                let properties = {};
-                try {
-                    const propsText = document.getElementById('wizProperties').value;
-                    if (propsText) {
-                        properties = JSON.parse(propsText);
-                    }
-                } catch (e) {
-                    showToast('error', 'Некорректный JSON в свойствах');
-                    return;
-                }
-
-                spec.components.schemas[schemaName] = {
-                    type: schemaType,
-                    properties: properties
-                };
-            }
-
-            editor.setValue(jsyaml.dump(spec, { indent: 2 }));
-            bootstrap.Modal.getInstance(document.getElementById('wizardModal')).hide();
-            showToast('success', 'Добавлено!');
-            updatePreview();
-        } catch (e) {
-            showToast('error', 'Ошибка: ' + e.message);
-        }
+        document.body.appendChild(form);
+        form.submit();
     }
 
     function showToast(type, message) {
@@ -484,20 +1004,15 @@
         const body = document.getElementById('toastBody');
 
         toast.className = 'toast';
-        if (type === 'success') {
-            toast.classList.add('border-success');
-            icon.className = 'bi bi-check-circle-fill text-success me-2';
-            title.textContent = 'Успех';
-        } else {
-            toast.classList.add('border-danger');
-            icon.className = 'bi bi-x-circle-fill text-danger me-2';
-            title.textContent = 'Ошибка';
-        }
-
+        toast.classList.add(type === 'success' ? 'border-success' : 'border-danger');
+        icon.className = 'bi me-2 ' + (type === 'success' ? 'bi-check-circle-fill text-success' : 'bi-x-circle-fill text-danger');
+        title.textContent = type === 'success' ? 'Успех' : 'Ошибка';
         body.textContent = message;
+
         new bootstrap.Toast(toast).show();
     }
     /*]]>*/
 </script>
+
 </body>
 </html>
