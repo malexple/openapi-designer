@@ -21,48 +21,36 @@
         #swagger-ui { height: 100%; overflow: auto; }
         .toolbar-btn { margin-right: 4px; }
 
-        /* Кнопка редактирования - скрыта по умолчанию, появляется при hover */
+        /* Кнопка редактирования - размер как у copy */
         .edit-endpoint-btn {
-            padding: 4px 10px;
-            font-size: 12px;
+            background: #7d8492;
+            border: none;
             border-radius: 4px;
-            border: 1px solid #49cc90;
-            background: #fff;
-            color: #49cc90;
             cursor: pointer;
-            white-space: nowrap;
-            z-index: 10;
             opacity: 0;
-            visibility: hidden;
-            transition: opacity 0.2s, visibility 0.2s;
+            transition: opacity 0.3s;
+            padding: 6px 6px;
+            margin-right: 5px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 26px;
+            height: 26px;
         }
-        .edit-endpoint-btn:hover {
-            background: #49cc90;
-            color: #fff;
+        .edit-endpoint-btn svg {
+            fill: #fff;
+            width: 13px;
+            height: 13px;
         }
 
         /* Показываем при наведении на opblock */
         .opblock:hover .edit-endpoint-btn {
             opacity: 1;
-            visibility: visible;
         }
 
-        /* Позиционирование справа, перед кнопкой копирования */
-        .opblock-summary {
-            position: relative !important;
-        }
-        .opblock-summary .edit-endpoint-btn {
-            position: absolute !important;
-            right: 80px !important;  /* Отступ больше, чтобы не перекрывать кнопку копирования */
-            top: 50% !important;
-            transform: translateY(-50%) !important;
-        }
-
-        /* Для схем - всегда видимая */
+        /* Для схем */
         .edit-schema-btn {
             opacity: 1 !important;
-            visibility: visible !important;
-            position: relative !important;
             margin-left: 8px;
         }
     </style>
@@ -291,8 +279,8 @@
     }
 
     function addEditButtons() {
-    const spec = getSpec();
-    if (!spec || !spec.paths) return;
+        const spec = getSpec();
+        if (!spec || !spec.paths) return;
 
         // Кнопки к endpoint'ам
         document.querySelectorAll('.opblock').forEach(function(opblock) {
@@ -316,7 +304,7 @@
 
             const editBtn = document.createElement('button');
             editBtn.className = 'edit-endpoint-btn';
-            editBtn.innerHTML = '✏️ Изменить';
+            editBtn.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 16 16"><path d="M12.146.146a.5.5 0 0 1 .708 0l3 3a.5.5 0 0 1 0 .708l-10 10a.5.5 0 0 1-.168.11l-5 2a.5.5 0 0 1-.65-.65l2-5a.5.5 0 0 1 .11-.168l10-10zM11.207 2.5 13.5 4.793 14.793 3.5 12.5 1.207 11.207 2.5zm1.586 3L10.5 3.207 4 9.707V10h.5a.5.5 0 0 1 .5.5v.5h.5a.5.5 0 0 1 .5.5v.5h.293l6.5-6.5zm-9.761 5.175-.106.106-1.528 3.821 3.821-1.528.106-.106A.5.5 0 0 1 5 12.5V12h-.5a.5.5 0 0 1-.5-.5V11h-.5a.5.5 0 0 1-.468-.325z"/></svg>';
             editBtn.title = 'Редактировать ' + method.toUpperCase() + ' ' + path;
             editBtn.onclick = function(e) {
                 e.stopPropagation();
@@ -326,7 +314,26 @@
             };
 
             const summary = opblock.querySelector('.opblock-summary');
-            if (summary) {
+            if (!summary) return;
+
+            // Ищем контейнер с контролами справа
+            const controlContainer = summary.querySelector('.opblock-summary-control');
+
+            if (controlContainer) {
+                // Ищем стрелку (обычно это svg или button с классом arrow)
+                const arrow = controlContainer.querySelector('svg.arrow') ||
+                             controlContainer.querySelector('.arrow') ||
+                             controlContainer.querySelector('button:last-child');
+
+                if (arrow) {
+                    // Вставляем ПЕРЕД стрелкой (после copy и lock кнопок)
+                    controlContainer.insertBefore(editBtn, arrow);
+                } else {
+                    // Если стрелку не нашли, добавляем в конец
+                    controlContainer.appendChild(editBtn);
+                }
+            } else {
+                // Фоллбэк: добавляем в конец summary
                 summary.appendChild(editBtn);
             }
         });
@@ -357,6 +364,7 @@
             }
         });
     }
+
 
     function setupMutationObserver() {
         const container = document.getElementById('swagger-ui');
