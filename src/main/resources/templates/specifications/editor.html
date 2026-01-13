@@ -3,17 +3,25 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- CSRF Meta Tags -->
+    <meta name="_csrf" th:content="${_csrf.token}"/>
+    <meta name="_csrf_header" th:content="${_csrf.headerName}"/>
+
     <title th:text="${specification.name} + ' - OpenAPI Designer'">Editor</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/theme/dracula.min.css">
+    <!-- Swagger UI CSS - переместить в head -->
+    <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css">
     <style>
         body { overflow: hidden; }
         .editor-container { height: calc(100vh - 120px); }
         .CodeMirror { height: 100% !important; font-size: 14px; }
         #previewFrame { width: 100%; height: 100%; border: none; }
         .toolbar-btn { margin-right: 4px; }
+        /* Swagger UI fix */
+        #swagger-ui { height: 100%; overflow: auto; }
     </style>
 </head>
 <body>
@@ -21,17 +29,17 @@
 <nav class="navbar navbar-dark bg-primary py-1">
     <div class="container-fluid">
         <a class="navbar-brand" th:href="@{/specifications(teamId=${specification.team.id})}">
-        <i class="bi bi-arrow-left"></i>
+            <i class="bi bi-arrow-left"></i>
             <span th:text="${specification.name}">Spec Name</span>
             <span class="badge bg-light text-dark ms-2" th:text="'v' + ${specification.versionString}">v1.0.0</span>
             <span class="badge ms-1"
-                  th:classappend="${specification.status.name() == 'DRAFT'} ? 'bg-warning text-dark' :
-                                      (${specification.status.name() == 'PENDING_REVIEW'} ? 'bg-info' : 'bg-success')"
+                  th:classappend="${specification.status.name() == 'DRAFT'} ? 'bg-warning text-dark' : (${specification.status.name() == 'PENDING_REVIEW'} ? 'bg-info' : 'bg-success')"
                   th:text="${specification.status}">Status</span>
         </a>
     </div>
 </nav>
 
+<!-- Toolbar -->
 <!-- Toolbar -->
 <div class="bg-light border-bottom px-3 py-2">
     <div class="d-flex justify-content-between align-items-center">
@@ -43,40 +51,27 @@
                 <i class="bi bi-diagram-3"></i> Schema
             </button>
         </div>
-
         <div class="d-flex align-items-center gap-2">
             <select class="form-select form-select-sm" id="formatSelect" style="width: auto;">
                 <option value="YAML" th:selected="${specification.format.name() == 'YAML'}">YAML</option>
                 <option value="JSON" th:selected="${specification.format.name() == 'JSON'}">JSON</option>
             </select>
-
             <div class="btn-group">
                 <button class="btn btn-sm btn-success dropdown-toggle" data-bs-toggle="dropdown">
                     <i class="bi bi-save"></i> Сохранить
                 </button>
                 <ul class="dropdown-menu">
-                    <li><a class="dropdown-item" href="#" onclick="save('PATCH')">
-                        <i class="bi bi-patch-check"></i> Patch (исправление)
-                    </a></li>
-                    <li><a class="dropdown-item" href="#" onclick="save('MINOR')">
-                        <i class="bi bi-plus-square"></i> Minor (новая функция)
-                    </a></li>
-                    <li><a class="dropdown-item" href="#" onclick="save('MAJOR')">
-                        <i class="bi bi-exclamation-triangle"></i> Major (breaking change)
-                    </a></li>
+                    <li><a class="dropdown-item" href="#" onclick="save('PATCH')"><i class="bi bi-patch-check"></i> Patch</a></li>
+                    <li><a class="dropdown-item" href="#" onclick="save('MINOR')"><i class="bi bi-plus-square"></i> Minor</a></li>
+                    <li><a class="dropdown-item" href="#" onclick="save('MAJOR')"><i class="bi bi-exclamation-triangle"></i> Major (breaking change)</a></li>
                 </ul>
             </div>
-
             <button class="btn btn-sm btn-info" onclick="validate()">
-                <i class="bi bi-check-circle"></i> Проверить
+                <i class="bi bi-check-circle"></i> Валидация
             </button>
-
-            <button class="btn btn-sm btn-warning"
-                    th:if="${specification.status.name() == 'DRAFT'}"
-                    onclick="submitForReview()">
+            <button class="btn btn-sm btn-warning" th:if="${specification.status.name() == 'DRAFT'}" onclick="submitForReview()">
                 <i class="bi bi-send"></i> На ревью
             </button>
-
             <button class="btn btn-sm btn-secondary" onclick="generateLink()">
                 <i class="bi bi-link-45deg"></i> Ссылка
             </button>
@@ -103,7 +98,7 @@
     <div class="modal-dialog modal-lg">
         <div class="modal-content">
             <div class="modal-header">
-                <h5 class="modal-title"><i class="bi bi-clipboard-check"></i> Результаты валидации</h5>
+                <h5 class="modal-title"><i class="bi bi-clipboard-check"></i> Валидация</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body" id="validationResults"></div>
@@ -116,7 +111,7 @@
     <div class="modal-dialog modal-lg">
         <div class="modal-content">
             <div class="modal-header">
-                <h5 class="modal-title" id="wizardTitle">Мастер</h5>
+                <h5 class="modal-title" id="wizardTitle"></h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body" id="wizardContent"></div>
@@ -133,119 +128,179 @@
     <div id="toast" class="toast" role="alert">
         <div class="toast-header">
             <i class="bi bi-info-circle me-2" id="toastIcon"></i>
-            <strong class="me-auto" id="toastTitle">Уведомление</strong>
+            <strong class="me-auto" id="toastTitle"></strong>
             <button type="button" class="btn-close" data-bs-dismiss="toast"></button>
         </div>
         <div class="toast-body" id="toastBody"></div>
     </div>
 </div>
 
+<!-- Scripts -->
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/yaml/yaml.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/javascript/javascript.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/js-yaml/4.1.0/js-yaml.min.js"></script>
 <script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
-<link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css">
 
 <script th:inline="javascript">
-    const specId = [[${specification.id}]];
+    /*<![CDATA[*/
+    const specId = /*[[${specification.id}]]*/ null;
     let currentWizardType = null;
+    let editor = null;
 
-    // Initialize CodeMirror
-    const editor = CodeMirror.fromTextArea(document.getElementById('codeEditor'), {
-        mode: document.getElementById('formatSelect').value === 'YAML' ? 'yaml' : 'javascript',
-        theme: 'dracula',
-        lineNumbers: true,
-        lineWrapping: true,
-        tabSize: 2
-    });
+    // CSRF токен - безопасное получение
+    function getCsrfToken() {
+        const meta = document.querySelector('meta[name="_csrf"]');
+        return meta ? meta.getAttribute('content') : null;
+    }
 
-    // Update preview on change (debounced)
-    let updateTimeout;
-    editor.on('change', () => {
-        clearTimeout(updateTimeout);
-        updateTimeout = setTimeout(updatePreview, 500);
+    function getCsrfHeader() {
+        const meta = document.querySelector('meta[name="_csrf_header"]');
+        return meta ? meta.getAttribute('content') : 'X-CSRF-TOKEN';
+    }
+
+    // Вспомогательная функция для fetch с CSRF
+    function fetchWithCsrf(url, options = {}) {
+        const headers = options.headers || {};
+        const csrfToken = getCsrfToken();
+        const csrfHeader = getCsrfHeader();
+
+        if (csrfToken) {
+            headers[csrfHeader] = csrfToken;
+        }
+        headers['Content-Type'] = 'application/json';
+
+        return fetch(url, { ...options, headers });
+    }
+
+    // Инициализация при загрузке страницы
+    document.addEventListener('DOMContentLoaded', function() {
+        // Initialize CodeMirror
+        editor = CodeMirror.fromTextArea(document.getElementById('codeEditor'), {
+            mode: document.getElementById('formatSelect').value === 'YAML' ? 'yaml' : 'javascript',
+            theme: 'dracula',
+            lineNumbers: true,
+            lineWrapping: true,
+            tabSize: 2
+        });
+
+        // Update preview on change (debounced)
+        let updateTimeout;
+        editor.on('change', function() {
+            clearTimeout(updateTimeout);
+            updateTimeout = setTimeout(updatePreview, 500);
+        });
+
+        // Format change handler
+        document.getElementById('formatSelect').addEventListener('change', handleFormatChange);
+
+        // Initial preview - с небольшой задержкой для гарантии загрузки
+        setTimeout(updatePreview, 100);
     });
 
     function updatePreview() {
+        if (!editor) return;
+
         try {
             const content = editor.getValue();
+            if (!content || !content.trim()) return;
+
             let spec;
             if (document.getElementById('formatSelect').value === 'YAML') {
                 spec = jsyaml.load(content);
             } else {
                 spec = JSON.parse(content);
             }
-            SwaggerUIBundle({
-                spec: spec,
-                dom_id: '#swagger-ui',
-                presets: [SwaggerUIBundle.presets.apis],
-                layout: "BaseLayout"
-            });
+
+            if (spec) {
+                SwaggerUIBundle({
+                    spec: spec,
+                    dom_id: '#swagger-ui',
+                    presets: [SwaggerUIBundle.presets.apis],
+                    layout: 'BaseLayout',
+                    deepLinking: false,
+                    showExtensions: true,
+                    showCommonExtensions: true
+                });
+            }
         } catch (e) {
-            // Ignore parse errors during typing
+            // Игнорируем ошибки парсинга во время набора
+            console.debug('Preview parse error:', e.message);
         }
     }
 
-    // Format change
-    document.getElementById('formatSelect').addEventListener('change', async function() {
-        const newFormat = this.value;
+    async function handleFormatChange() {
+        const select = document.getElementById('formatSelect');
+        const newFormat = select.value;
         const currentFormat = newFormat === 'YAML' ? 'JSON' : 'YAML';
 
         try {
-            const response = await fetch('/specifications/convert', {
+            const response = await fetchWithCsrf('/specifications/convert', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     content: editor.getValue(),
                     from: currentFormat,
                     to: newFormat
                 })
             });
+
             const result = await response.json();
-            editor.setValue(result.content);
-            editor.setOption('mode', newFormat === 'YAML' ? 'yaml' : 'javascript');
+
+            if (result.content) {
+                editor.setValue(result.content);
+                editor.setOption('mode', newFormat === 'YAML' ? 'yaml' : 'javascript');
+                updatePreview();
+            } else if (result.message) {
+                showToast('error', result.message);
+                select.value = currentFormat;
+            }
         } catch (e) {
             showToast('error', 'Ошибка конвертации: ' + e.message);
-            this.value = currentFormat;
+            select.value = currentFormat;
         }
-    });
+    }
 
     async function save(versionType) {
         try {
-            const response = await fetch(`/specifications/${specId}/save`, {
+            const response = await fetchWithCsrf('/specifications/' + specId + '/save', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     content: editor.getValue(),
                     format: document.getElementById('formatSelect').value,
-                    versionChange: { versionType: versionType }
+                    versionChange: {
+                        versionType: versionType
+                    }
                 })
             });
+
             const result = await response.json();
+
             if (result.success) {
-                showToast('success', `Сохранено! Версия: ${result.version}`);
+                showToast('success', 'Сохранено! Версия: ' + result.version);
                 // Update version badge
-                document.querySelector('.badge.bg-light').textContent = 'v' + result.version;
+                const badge = document.querySelector('.badge.bg-light');
+                if (badge) {
+                    badge.textContent = 'v' + result.version;
+                }
             } else {
-                showToast('error', result.message);
+                showToast('error', result.message || 'Ошибка сохранения');
             }
         } catch (e) {
-            showToast('error', 'Ошибка сохранения: ' + e.message);
+            showToast('error', 'Ошибка сети: ' + e.message);
         }
     }
 
     async function validate() {
         try {
-            const response = await fetch(`/specifications/${specId}/validate`, {
+            const response = await fetchWithCsrf('/specifications/' + specId + '/validate', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     content: editor.getValue(),
                     format: document.getElementById('formatSelect').value
                 })
             });
+
             const result = await response.json();
             displayValidationResults(result);
         } catch (e) {
@@ -259,28 +314,24 @@
             : '<div class="alert alert-danger"><i class="bi bi-x-circle-fill"></i> Найдены ошибки</div>';
 
         if (result.openApiInfo) {
-            html += `<div class="card mb-3"><div class="card-body">
-                <h6>${result.openApiInfo.title || 'N/A'} v${result.openApiInfo.version || 'N/A'}</h6>
-                <small class="text-muted">Paths: ${result.openApiInfo.pathsCount}, Schemas: ${result.openApiInfo.schemasCount}</small>
-            </div></div>`;
+            html += '<div class="card mb-3"><div class="card-body">' +
+                '<h6>' + (result.openApiInfo.title || 'N/A') + ' v' + (result.openApiInfo.version || 'N/A') + '</h6>' +
+                '<small class="text-muted">Paths: ' + result.openApiInfo.pathsCount + ', Schemas: ' + result.openApiInfo.schemasCount + '</small>' +
+                '</div></div>';
         }
 
         if (result.errors && result.errors.length > 0) {
-            html += '<h6 class="text-danger"><i class="bi bi-x-circle"></i> Ошибки:</h6><ul class="list-group mb-3">';
-            result.errors.forEach(e => {
-                html += `<li class="list-group-item list-group-item-danger">
-                    <code>${e.path || ''}</code> ${e.message}
-                </li>`;
+            html += '<h6 class="text-danger"><i class="bi bi-x-circle"></i> Ошибки</h6><ul class="list-group mb-3">';
+            result.errors.forEach(function(e) {
+                html += '<li class="list-group-item list-group-item-danger"><code>' + (e.path || '') + '</code> ' + e.message + '</li>';
             });
             html += '</ul>';
         }
 
         if (result.warnings && result.warnings.length > 0) {
-            html += '<h6 class="text-warning"><i class="bi bi-exclamation-triangle"></i> Предупреждения:</h6><ul class="list-group">';
-            result.warnings.forEach(w => {
-                html += `<li class="list-group-item list-group-item-warning">
-                    <code>${w.path || ''}</code> ${w.message}
-                </li>`;
+            html += '<h6 class="text-warning"><i class="bi bi-exclamation-triangle"></i> Предупреждения</h6><ul class="list-group">';
+            result.warnings.forEach(function(w) {
+                html += '<li class="list-group-item list-group-item-warning"><code>' + (w.path || '') + '</code> ' + w.message + '</li>';
             });
             html += '</ul>';
         }
@@ -291,9 +342,13 @@
 
     async function generateLink() {
         try {
-            const response = await fetch(`/specifications/${specId}/generate-link`, { method: 'POST' });
+            const response = await fetchWithCsrf('/specifications/' + specId + '/generate-link', {
+                method: 'POST'
+            });
+
             const result = await response.json();
             const fullUrl = window.location.origin + result.fullUrl;
+
             await navigator.clipboard.writeText(fullUrl);
             showToast('success', 'Ссылка скопирована: ' + fullUrl);
         } catch (e) {
@@ -303,67 +358,59 @@
 
     function submitForReview() {
         if (confirm('Отправить спецификацию на ревью?')) {
-            window.location.href = `/specifications/${specId}/submit-review`;
+            // Создаём форму для отправки с CSRF
+            const form = document.createElement('form');
+            form.method = 'POST';
+            form.action = '/specifications/' + specId + '/submit-review';
+
+            const csrfToken = getCsrfToken();
+            if (csrfToken) {
+                const csrfInput = document.createElement('input');
+                csrfInput.type = 'hidden';
+                csrfInput.name = '_csrf';
+                csrfInput.value = csrfToken;
+                form.appendChild(csrfInput);
+            }
+
+            document.body.appendChild(form);
+            form.submit();
         }
     }
 
     function openWizard(type) {
         currentWizardType = type;
-        document.getElementById('wizardTitle').textContent =
-            type === 'endpoint' ? 'Добавить Endpoint' : 'Добавить Schema';
+        document.getElementById('wizardTitle').textContent = type === 'endpoint' ? 'Добавить Endpoint' : 'Добавить Schema';
         document.getElementById('wizardContent').innerHTML = getWizardForm(type);
         new bootstrap.Modal(document.getElementById('wizardModal')).show();
     }
 
     function getWizardForm(type) {
         if (type === 'endpoint') {
-            return `
-                <div class="mb-3">
-                    <label class="form-label">Путь</label>
-                    <input type="text" class="form-control" id="wizPath" placeholder="/api/users/{id}">
-                </div>
-                <div class="mb-3">
-                    <label class="form-label">Метод</label>
-                    <select class="form-select" id="wizMethod">
-                        <option value="get">GET</option>
-                        <option value="post">POST</option>
-                        <option value="put">PUT</option>
-                        <option value="patch">PATCH</option>
-                        <option value="delete">DELETE</option>
-                    </select>
-                </div>
-                <div class="mb-3">
-                    <label class="form-label">Summary</label>
-                    <input type="text" class="form-control" id="wizSummary" placeholder="Получить пользователя по ID">
-                </div>
-                <div class="mb-3">
-                    <label class="form-label">Operation ID</label>
-                    <input type="text" class="form-control" id="wizOperationId" placeholder="getUserById">
-                </div>
-                <div class="mb-3">
-                    <label class="form-label">Tags (через запятую)</label>
-                    <input type="text" class="form-control" id="wizTags" placeholder="users">
-                </div>
-            `;
+            return '<div class="mb-3">' +
+                '<label class="form-label">Путь</label>' +
+                '<input type="text" class="form-control" id="wizPath" placeholder="/api/users/{id}">' +
+                '</div>' +
+                '<div class="mb-3">' +
+                '<label class="form-label">Метод</label>' +
+                '<select class="form-select" id="wizMethod">' +
+                '<option value="get">GET</option><option value="post">POST</option>' +
+                '<option value="put">PUT</option><option value="patch">PATCH</option><option value="delete">DELETE</option>' +
+                '</select></div>' +
+                '<div class="mb-3"><label class="form-label">Summary</label>' +
+                '<input type="text" class="form-control" id="wizSummary" placeholder="Получить пользователя по ID"></div>' +
+                '<div class="mb-3"><label class="form-label">Operation ID</label>' +
+                '<input type="text" class="form-control" id="wizOperationId" placeholder="getUserById"></div>' +
+                '<div class="mb-3"><label class="form-label">Tags (через запятую)</label>' +
+                '<input type="text" class="form-control" id="wizTags" placeholder="users"></div>';
         } else {
-            return `
-                <div class="mb-3">
-                    <label class="form-label">Название схемы</label>
-                    <input type="text" class="form-control" id="wizSchemaName" placeholder="User">
-                </div>
-                <div class="mb-3">
-                    <label class="form-label">Тип</label>
-                    <select class="form-select" id="wizSchemaType">
-                        <option value="object">Object</option>
-                        <option value="array">Array</option>
-                        <option value="string">String (enum)</option>
-                    </select>
-                </div>
-                <div class="mb-3">
-                    <label class="form-label">Свойства (JSON)</label>
-                    <textarea class="form-control" id="wizProperties" rows="5" placeholder='{"id": {"type": "integer"}, "name": {"type": "string"}}'></textarea>
-                </div>
-            `;
+            return '<div class="mb-3"><label class="form-label">Название схемы</label>' +
+                '<input type="text" class="form-control" id="wizSchemaName" placeholder="User"></div>' +
+                '<div class="mb-3"><label class="form-label">Тип</label>' +
+                '<select class="form-select" id="wizSchemaType">' +
+                '<option value="object">Object</option><option value="array">Array</option><option value="string">String (enum)</option>' +
+                '</select></div>' +
+                '<div class="mb-3"><label class="form-label">Свойства (JSON)</label>' +
+                '<textarea class="form-control" id="wizProperties" rows="5" placeholder=\'{"id": {"type": "integer"}, "name": {"type": "string"}}\'></textarea></div>';
         }
     }
 
@@ -376,12 +423,17 @@
                 const path = document.getElementById('wizPath').value;
                 const method = document.getElementById('wizMethod').value;
 
+                if (!path) {
+                    showToast('error', 'Укажите путь');
+                    return;
+                }
+
                 if (!spec.paths) spec.paths = {};
                 if (!spec.paths[path]) spec.paths[path] = {};
 
                 spec.paths[path][method] = {
-                    summary: document.getElementById('wizSummary').value,
-                    operationId: document.getElementById('wizOperationId').value,
+                    summary: document.getElementById('wizSummary').value || '',
+                    operationId: document.getElementById('wizOperationId').value || '',
                     tags: document.getElementById('wizTags').value.split(',').map(t => t.trim()).filter(t => t),
                     responses: {
                         '200': { description: 'Successful response' }
@@ -391,13 +443,24 @@
                 const schemaName = document.getElementById('wizSchemaName').value;
                 const schemaType = document.getElementById('wizSchemaType').value;
 
+                if (!schemaName) {
+                    showToast('error', 'Укажите название схемы');
+                    return;
+                }
+
                 if (!spec.components) spec.components = {};
                 if (!spec.components.schemas) spec.components.schemas = {};
 
                 let properties = {};
                 try {
-                    properties = JSON.parse(document.getElementById('wizProperties').value || '{}');
-                } catch (e) {}
+                    const propsText = document.getElementById('wizProperties').value;
+                    if (propsText) {
+                        properties = JSON.parse(propsText);
+                    }
+                } catch (e) {
+                    showToast('error', 'Некорректный JSON в свойствах');
+                    return;
+                }
 
                 spec.components.schemas[schemaName] = {
                     type: schemaType,
@@ -407,7 +470,8 @@
 
             editor.setValue(jsyaml.dump(spec, { indent: 2 }));
             bootstrap.Modal.getInstance(document.getElementById('wizardModal')).hide();
-            showToast('success', 'Добавлено успешно!');
+            showToast('success', 'Добавлено!');
+            updatePreview();
         } catch (e) {
             showToast('error', 'Ошибка: ' + e.message);
         }
@@ -429,13 +493,11 @@
             icon.className = 'bi bi-x-circle-fill text-danger me-2';
             title.textContent = 'Ошибка';
         }
-        body.textContent = message;
 
+        body.textContent = message;
         new bootstrap.Toast(toast).show();
     }
-
-    // Initial preview
-    updatePreview();
+    /*]]>*/
 </script>
 </body>
 </html>

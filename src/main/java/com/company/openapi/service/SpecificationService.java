@@ -86,26 +86,41 @@ public class SpecificationService {
                               VersionChangeRequest versionChange, String updatedBy) {
         Specification spec = getById(specId);
 
+        // Валидация контента
         ValidationResultDto validationResult = validationService.validateSpecification(content, format);
         if (!validationResult.isValid()) {
-            throw new ValidationException("Спецификация содержит ошибки", validationResult.getErrors());
+            throw new ValidationException("Спецификация содержит ошибки валидации", validationResult.getErrors());
         }
 
+        // Сохраняем историю версий перед изменением
         saveVersionHistory(spec);
-        versioningService.incrementVersion(spec, versionChange.getVersionType());
 
+        // Инкрементируем версию
+        if (versionChange != null && versionChange.getVersionType() != null) {
+            versioningService.incrementVersion(spec, versionChange.getVersionType());
+        } else {
+            // По умолчанию PATCH
+            versioningService.incrementVersion(spec, VersionChangeRequest.VersionType.PATCH);
+        }
+
+        // Обновляем содержимое
         spec.setContent(content);
         spec.setFormat(format);
         spec.setUpdatedBy(updatedBy);
         spec.setUpdatedAt(LocalDateTime.now());
 
+        // Сбрасываем статус на DRAFT если был одобрен/опубликован
         if (spec.getStatus() == Specification.SpecificationStatus.APPROVED ||
                 spec.getStatus() == Specification.SpecificationStatus.PUBLISHED) {
             spec.setStatus(Specification.SpecificationStatus.DRAFT);
         }
 
+        log.info("Спецификация {} сохранена пользователем {}, версия {}",
+                specId, updatedBy, spec.getVersionString());
+
         return specificationRepository.save(spec);
     }
+
 
     @Transactional
     public String generatePublicLink(UUID specId) {
