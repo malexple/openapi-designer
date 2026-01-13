@@ -7,13 +7,30 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 @Repository
 public interface TemplateRepository extends JpaRepository<SpecificationTemplate, UUID> {
 
-    @Query("SELECT t FROM SpecificationTemplate t WHERE t.team.id = :teamId OR t.team IS NULL")
-    List<SpecificationTemplate> findByTeamIdOrTeamIsNull(@Param("teamId") UUID teamId);
+    // Шаблоны для команды: привязанные к команде + глобальные
+    @Query("""
+        SELECT DISTINCT t FROM SpecificationTemplate t 
+        LEFT JOIN t.teams team 
+        WHERE team.id = :teamId OR t.global = true
+        """)
+    List<SpecificationTemplate> findAvailableForTeam(@Param("teamId") UUID teamId);
 
-    List<SpecificationTemplate> findByTeamIsNullAndIsDefaultTrue();
+    // Все шаблоны с загруженными командами
+    @Query("SELECT DISTINCT t FROM SpecificationTemplate t LEFT JOIN FETCH t.teams")
+    List<SpecificationTemplate> findAllWithTeams();
+
+    // Один шаблон с командами
+    @Query("SELECT t FROM SpecificationTemplate t LEFT JOIN FETCH t.teams WHERE t.id = :id")
+    Optional<SpecificationTemplate> findByIdWithTeams(@Param("id") UUID id);
+
+    // Глобальные шаблоны
+    List<SpecificationTemplate> findByGlobalTrue();
+
+    boolean existsByName(String name);
 }

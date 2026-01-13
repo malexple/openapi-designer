@@ -3,6 +3,8 @@ package com.company.openapi.model.entity;
 import jakarta.persistence.*;
 import lombok.*;
 
+import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
 
 @Entity
@@ -25,11 +27,22 @@ public class SpecificationTemplate {
     private String content;
 
     @Enumerated(EnumType.STRING)
-    private Specification.ContentFormat format;
+    @Builder.Default
+    private Specification.ContentFormat format = Specification.ContentFormat.YAML;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "team_id")
-    private Team team; // null = глобальный шаблон
+    // ManyToMany связь с командами
+    @ManyToMany
+    @JoinTable(
+            name = "template_teams",
+            joinColumns = @JoinColumn(name = "template_id"),
+            inverseJoinColumns = @JoinColumn(name = "team_id")
+    )
+    @Builder.Default
+    private Set<Team> teams = new HashSet<>();
 
-    private boolean isDefault;
+    // Глобальный шаблон (доступен всем командам)
+    @Builder.Default
+    private boolean global = false;
+
+    private String createdBy;
 }

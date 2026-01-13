@@ -40,6 +40,13 @@
                             <a class="nav-link" th:href="@{/teams}">
                                 <i class="bi bi-people"></i> Команды
                             </a>
+                            <!-- В секцию navbar после "Команды" -->
+                        <li class="nav-item" sec:authorize="hasRole('ADMIN')">
+                            <a class="nav-link" th:href="@{/templates}">
+                                <i class="bi bi-file-earmark-text"></i> Шаблоны
+                            </a>
+                        </li>
+
                         </li>
                     </ul>
                     <ul class="navbar-nav">
