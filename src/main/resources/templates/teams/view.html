@@ -1,42 +1,50 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title th:text="${team.name} + ' - OpenAPI Designer'">Team</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-</head>
+<html xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head th:replace="~{layout/main :: head('Команда')}"></head>
 <body>
 <nav th:replace="~{layout/main :: navbar}"></nav>
 <div th:replace="~{layout/main :: alerts}"></div>
 
-<div class="container mt-4">
-    <div class="d-flex justify-content-between align-items-center mb-4">
-        <div>
-            <h4>
-                <i class="bi bi-people-fill text-primary"></i>
-                <span th:text="${team.name}">Team Name</span>
-            </h4>
-            <p class="text-muted mb-0" th:text="${team.description}">Description</p>
-        </div>
-        <div class="btn-group">
-            <a th:href="@{/specifications/new(teamId=${team.id})}" class="btn btn-success">
-                <i class="bi bi-plus-circle"></i> Новая спецификация
-            </a>
-            <a th:href="@{/teams}" class="btn btn-outline-secondary">
-                <i class="bi bi-arrow-left"></i> К списку
-            </a>
-        </div>
-    </div>
-
+<div class="container mt-3">
     <div class="row">
-        <!-- Участники команды -->
-        <div class="col-md-6">
-            <div class="card">
+        <div class="col-md-8">
+            <!-- Team Info Card -->
+            <div class="card mb-3">
                 <div class="card-header d-flex justify-content-between align-items-center">
-                    <span><i class="bi bi-person"></i> Участники</span>
-                    <span class="badge bg-primary" th:text="${#lists.size(team.members)}">0</span>
+                    <span><i class="bi bi-people"></i> Информация о команде</span>
+                    <button class="btn btn-sm btn-outline-primary" type="button"
+                            data-bs-toggle="collapse" data-bs-target="#renameForm">
+                        <i class="bi bi-pencil"></i> Переименовать
+                    </button>
+                </div>
+                <div class="card-body">
+                    <h4 th:text="${team.name}">Team Name</h4>
+                    <p class="text-muted mb-0" th:if="${team.description}" th:text="${team.description}">Description</p>
+
+                    <!-- Rename Form (collapsed by default) -->
+                    <div class="collapse mt-3" id="renameForm">
+                        <form th:action="@{/teams/{id}/rename(id=${team.id})}" method="post" class="card card-body bg-light">
+                            <div class="input-group">
+                                <input type="text" class="form-control" name="name"
+                                       th:value="${team.name}" placeholder="Новое название" required>
+                                <button class="btn btn-primary" type="submit">
+                                    <i class="bi bi-check"></i> Сохранить
+                                </button>
+                                <button class="btn btn-outline-secondary" type="button"
+                                        data-bs-toggle="collapse" data-bs-target="#renameForm">
+                                    Отмена
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Members Card -->
+            <div class="card">
+                <div class="card-header">
+                    <i class="bi bi-person-badge"></i> Участники
                 </div>
                 <ul class="list-group list-group-flush">
                     <li th:each="member : ${team.members}"
@@ -44,92 +52,70 @@
                         <div>
                             <i class="bi bi-person-circle"></i>
                             <span th:text="${member.username}">username</span>
-                            <span class="badge ms-2"
-                                  th:classappend="${member.role.name() == 'ADMIN'} ? 'bg-danger' :
-                                                      (${member.role.name() == 'ARCHITECT'} ? 'bg-warning text-dark' :
-                                                      (${member.role.name() == 'ANALYST'} ? 'bg-info' :
-                                                      (${member.role.name() == 'REVIEWER'} ? 'bg-success' : 'bg-secondary')))"
-                                  th:text="${member.role}">ROLE</span>
                         </div>
-                        <form th:if="${isAdmin}"
-                              th:action="@{/teams/{teamId}/members/{memberId}/remove(teamId=${team.id}, memberId=${member.id})}"
-                              method="post" class="d-inline"
-                              onsubmit="return confirm('Удалить участника?')">
-                            <button type="submit" class="btn btn-sm btn-outline-danger" title="Удалить">
-                                <i class="bi bi-x"></i>
-                            </button>
-                        </form>
+                        <div class="d-flex align-items-center gap-2">
+                            <span class="badge"
+                                  th:classappend="${member.role.name() == 'ADMIN'} ? 'bg-danger' :
+                                                  (${member.role.name() == 'ARCHITECT'} ? 'bg-primary' :
+                                                  (${member.role.name() == 'REVIEWER'} ? 'bg-info' : 'bg-secondary'))"
+                                  th:text="${member.role}">ROLE</span>
+                            <form th:action="@{/teams/{teamId}/members/{memberId}/remove(teamId=${team.id}, memberId=${member.id})}"
+                                  method="post" class="d-inline"
+                                  onsubmit="return confirm('Удалить участника?')">
+                                <button type="submit" class="btn btn-sm btn-outline-danger">
+                                    <i class="bi bi-x"></i>
+                                </button>
+                            </form>
+                        </div>
                     </li>
                 </ul>
+            </div>
+        </div>
 
-                <!-- Форма добавления участника -->
-                <div th:if="${isAdmin}" class="card-footer">
-                    <form th:action="@{/teams/{id}/members(id=${team.id})}" method="post" class="row g-2">
-                        <div class="col-5">
-                            <input type="text" name="username" class="form-control form-control-sm"
-                                   placeholder="Имя пользователя" required>
+        <!-- Add Member Sidebar -->
+        <div class="col-md-4">
+            <div class="card">
+                <div class="card-header">
+                    <i class="bi bi-person-plus"></i> Добавить участника
+                </div>
+                <div class="card-body">
+                    <form th:action="@{/teams/{id}/members(id=${team.id})}" method="post">
+                        <div class="mb-3">
+                            <label class="form-label">Имя пользователя</label>
+                            <input type="text" class="form-control" name="username" required
+                                   placeholder="Введите username">
                         </div>
-                        <div class="col-4">
-                            <select name="role" class="form-select form-select-sm" required>
-                                <option th:each="role : ${roles}" th:value="${role}" th:text="${role}">Role</option>
+                        <div class="mb-3">
+                            <label class="form-label">Роль</label>
+                            <select class="form-select" name="role">
+                                <option value="DEVELOPER">Developer</option>
+                                <option value="ANALYST">Analyst</option>
+                                <option value="REVIEWER">Reviewer</option>
+                                <option value="ARCHITECT">Architect</option>
+                                <option value="ADMIN">Admin</option>
                             </select>
                         </div>
-                        <div class="col-3">
-                            <button type="submit" class="btn btn-sm btn-primary w-100">
-                                <i class="bi bi-plus"></i> Добавить
-                            </button>
-                        </div>
+                        <button type="submit" class="btn btn-primary w-100">
+                            <i class="bi bi-plus"></i> Добавить
+                        </button>
                     </form>
                 </div>
             </div>
-        </div>
 
-        <!-- Спецификации команды -->
-        <div class="col-md-6">
-            <div class="card">
-                <div class="card-header d-flex justify-content-between align-items-center">
-                    <span><i class="bi bi-file-earmark-code"></i> Спецификации</span>
-                    <span class="badge bg-primary" th:text="${#lists.size(team.specifications)}">0</span>
+            <div class="card mt-3">
+                <div class="card-header">
+                    <i class="bi bi-file-earmark-code"></i> Спецификации команды
                 </div>
-                <ul class="list-group list-group-flush">
-                    <li th:if="${#lists.isEmpty(team.specifications)}" class="list-group-item text-muted">
-                        Нет спецификаций
-                    </li>
-                    <li th:each="spec : ${team.specifications}"
-                        class="list-group-item d-flex justify-content-between align-items-center">
-                        <div>
-                            <a th:href="@{/specifications/{id}/edit(id=${spec.id})}" th:text="${spec.name}">Spec</a>
-                            <small class="text-muted ms-2" th:text="'v' + ${spec.versionString}">v1.0.0</small>
-                        </div>
-                        <span class="badge"
-                              th:classappend="${spec.status.name() == 'DRAFT'} ? 'bg-warning text-dark' :
-                                                  (${spec.status.name() == 'APPROVED'} ? 'bg-success' : 'bg-secondary')"
-                              th:text="${spec.status}">Status</span>
-                    </li>
-                </ul>
-            </div>
-        </div>
-    </div>
-
-    <!-- Удаление команды -->
-    <div th:if="${isAdmin}" class="mt-4">
-        <div class="card border-danger">
-            <div class="card-header bg-danger text-white">
-                <i class="bi bi-exclamation-triangle"></i> Опасная зона
-            </div>
-            <div class="card-body">
-                <p class="mb-2">Удаление команды приведёт к удалению всех её спецификаций.</p>
-                <form th:action="@{/teams/{id}/delete(id=${team.id})}" method="post"
-                      onsubmit="return confirm('Вы уверены? Все спецификации команды будут удалены!')">
-                    <button type="submit" class="btn btn-danger">
-                        <i class="bi bi-trash"></i> Удалить команду
-                    </button>
-                </form>
+                <div class="card-body">
+                    <a th:href="@{/specifications/new(teamId=${team.id})}" class="btn btn-success w-100">
+                        <i class="bi bi-plus"></i> Создать спецификацию
+                    </a>
+                </div>
             </div>
         </div>
     </div>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<th:block th:replace="~{layout/main :: scripts}"></th:block>
 </body>
 </html>

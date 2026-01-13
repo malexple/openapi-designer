@@ -1,6 +1,7 @@
 package com.company.openapi.service;
 
 import com.company.openapi.exception.ResourceNotFoundException;
+import com.company.openapi.exception.ValidationException;
 import com.company.openapi.model.dto.TeamDto;
 import com.company.openapi.model.entity.Team;
 import com.company.openapi.model.entity.TeamMember;
@@ -121,5 +122,19 @@ public class TeamService {
             if (userRole == role) return true;
         }
         return false;
+    }
+
+    @Transactional
+    public Team rename(UUID id, String newName) {
+        Team team = getById(id);
+
+        // Проверяем, что команда с таким именем не существует
+        if (!team.getName().equals(newName) && teamRepository.existsByName(newName)) {
+            throw new ValidationException("Команда с названием '" + newName + "' уже существует");
+        }
+
+        log.info("Team '{}' renamed to '{}'", team.getName(), newName);
+        team.setName(newName);
+        return teamRepository.save(team);
     }
 }

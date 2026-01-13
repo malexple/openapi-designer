@@ -28,4 +28,6 @@ public interface TeamRepository extends JpaRepository<Team, UUID> {
             "JOIN t.members m " +
             "WHERE m.username = :username")
     List<Team> findByMemberUsername(@Param("username") String username);
+
+    boolean existsByName(String name);
 }

@@ -1,5 +1,6 @@
 package com.company.openapi.controller;
 
+import com.company.openapi.exception.ValidationException;
 import com.company.openapi.model.dto.TeamDto;
 import com.company.openapi.model.dto.TeamMemberDto;
 import com.company.openapi.model.entity.Team;
@@ -109,5 +110,18 @@ public class TeamController {
         teamService.deleteTeam(id);
         redirectAttributes.addFlashAttribute("success", "Команда удалена");
         return "redirect:/teams";
+    }
+
+    @PostMapping("/{id}/rename")
+    public String rename(@PathVariable UUID id,
+                         @RequestParam String name,
+                         RedirectAttributes redirectAttributes) {
+        try {
+            Team team = teamService.rename(id, name);
+            redirectAttributes.addFlashAttribute("success", "Команда переименована в '" + team.getName() + "'");
+        } catch (ValidationException e) {
+            redirectAttributes.addFlashAttribute("error", e.getMessage());
+        }
+        return "redirect:/teams/" + id;
     }
 }
