@@ -6,6 +6,7 @@ import com.company.openapi.service.*;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
@@ -28,7 +29,7 @@ public class SpecificationController {
 
 
     @GetMapping
-    public String listSpecifications(@RequestParam(required = false) UUID teamId,
+    public String list(@RequestParam(required = false) UUID teamId,
                 Model model, Principal principal) {
             String username = principal.getName();
             List<Team> userTeams = teamService.getTeamsForUser(username);
@@ -72,7 +73,7 @@ public class SpecificationController {
         }
 
 
-        @GetMapping("/new")
+    @GetMapping("/new")
     public String newSpecificationForm(@RequestParam UUID teamId,
                                        Principal principal,
                                        Model model) {
@@ -173,5 +174,25 @@ public class SpecificationController {
         String converted = validationService.convertFormat(
                 request.getContent(), request.getFrom(), request.getTo());
         return new ConvertResultDto(converted);
+    }
+
+    @GetMapping("/{id}")
+    public String edit(@PathVariable UUID id, Model model, Principal principal) {
+        Specification spec = specificationService.getById(id);
+
+        // Проверка доступа к спецификации
+        String username = principal.getName();
+        List<Team> userTeams = teamService.getTeamsForUser(username);
+        boolean hasAccess = userTeams.stream()
+                .anyMatch(t -> t.getId().equals(spec.getTeam().getId()));
+
+        if (!hasAccess) {
+            throw new AccessDeniedException("Нет доступа к этой спецификации");
+        }
+
+        model.addAttribute("specification", spec);
+        model.addAttribute("team", spec.getTeam());
+
+        return "specifications/editor";
     }
 }

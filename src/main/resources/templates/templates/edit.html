@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title th:text="${template != null} ? 'Редактирование шаблона' : 'Новый шаблон'">Шаблон</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/theme/dracula.min.css">
+    <style>
+        .CodeMirror { height: 400px !important; font-size: 14px; border: 1px solid #ced4da; border-radius: 0.375rem; }
+    </style>
+</head>
+<body>
+<nav th:replace="~{layout/main :: navbar}"></nav>
+
+<div class="container mt-4">
+    <div class="row justify-content-center">
+        <div class="col-lg-10">
+            <div class="card">
+                <div class="card-header">
+                    <h5 class="mb-0">
+                        <i class="bi bi-file-earmark-text"></i>
+                        <span th:text="${template != null} ? 'Редактирование шаблона' : 'Создание шаблона'"></span>
+                    </h5>
+                </div>
+                <div class="card-body">
+                    <form th:action="${template != null} ? @{/templates/{id}/edit(id=${template.id})} : @{/templates/new}"
+                          method="post">
+
+                        <div class="row mb-3">
+                            <div class="col-md-8">
+                                <label for="name" class="form-label">Название *</label>
+                                <input type="text" class="form-control" id="name" name="name" required
+                                       th:value="${template?.name}" placeholder="например: REST API Template">
+                            </div>
+                            <div class="col-md-4">
+                                <label for="format" class="form-label">Формат</label>
+                                <select class="form-select" id="format" name="format">
+                                    <option th:each="fmt : ${formats}" th:value="${fmt}" th:text="${fmt}"
+                                            th:selected="${template?.format?.name() == fmt.name()}">Format</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="description" class="form-label">Описание</label>
+                            <input type="text" class="form-control" id="description" name="description"
+                                   th:value="${template?.description}" placeholder="Краткое описание шаблона">
+                        </div>
+
+                        <div class="mb-3">
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox" id="global" name="global"
+                                       th:checked="${template?.global}" onchange="toggleTeamsSection()">
+                                <label class="form-check-label" for="global">
+                                    <strong>Глобальный шаблон</strong> (доступен всем командам)
+                                </label>
+                            </div>
+                        </div>
+
+                        <div class="mb-3" id="teamsSection">
+                            <label class="form-label">Доступен для команд</label>
+                            <div class="row">
+                                <div th:each="team : ${teams}" class="col-md-4 col-lg-3 mb-2">
+                                    <div class="form-check">
+                                        <input class="form-check-input" type="checkbox"
+                                               name="teamIds" th:value="${team.id}" th:id="'team_' + ${team.id}"
+                                               th:checked="${template != null && template.teams.contains(team)}">
+                                        <label class="form-check-label" th:for="'team_' + ${team.id}"
+                                               th:text="${team.name}">Team</label>
+                                    </div>
+                                </div>
+                            </div>
+                            <small class="text-muted">Если не выбраны команды и шаблон не глобальный, он будет недоступен</small>
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="content" class="form-label">Содержимое шаблона *</label>
+                            <textarea id="content" name="content" th:text="${template?.content}"></textarea>
+                        </div>
+
+                        <div class="d-flex gap-2">
+                            <button type="submit" class="btn btn-primary">
+                                <i class="bi bi-check-circle"></i> Сохранить
+                            </button>
+                            <a th:href="@{/templates}" class="btn btn-secondary">
+                                <i class="bi bi-x-circle"></i> Отмена
+                            </a>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/yaml/yaml.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/javascript/javascript.min.js"></script>
+
+<script>
+    const editor = CodeMirror.fromTextArea(document.getElementById('content'), {
+        mode: document.getElementById('format').value === 'YAML' ? 'yaml' : 'javascript',
+        theme: 'dracula',
+        lineNumbers: true,
+        lineWrapping: true,
+        tabSize: 2
+    });
+
+    // Если пустой - вставить шаблон по умолчанию
+    if (!editor.getValue().trim()) {
+        editor.setValue(`openapi: 3.0.3
+info:
+  title: API Title
+  version: 1.0.0
+  description: API Description
+servers:
+  - url: https://api.example.com/v1
+paths: {}
+components:
+  schemas: {}`);
+    }
+
+    document.getElementById('format').addEventListener('change', function() {
+        editor.setOption('mode', this.value === 'YAML' ? 'yaml' : 'javascript');
+    });
+
+    function toggleTeamsSection() {
+        const global = document.getElementById('global').checked;
+        document.getElementById('teamsSection').style.display = global ? 'none' : 'block';
+    }
+    toggleTeamsSection();
+</script>
+</body>
+</html>
