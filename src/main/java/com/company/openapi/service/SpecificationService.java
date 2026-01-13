@@ -186,4 +186,10 @@ public class SpecificationService {
               schemas: {}
             """;
     }
+
+    @Transactional(readOnly = true)
+    public List<Specification> getByTeamId(UUID teamId) {
+        return specificationRepository.findByTeamIdOrderByUpdatedAtDesc(teamId);
+    }
+
 }

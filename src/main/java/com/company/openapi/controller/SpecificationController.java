@@ -26,20 +26,53 @@ public class SpecificationController {
     private final TemplateService templateService;
     private final TeamService teamService;
 
+
     @GetMapping
-    public String listSpecifications(Principal principal, Model model) {
-        String username = principal.getName();
-        List<Specification> specifications = specificationService.getSpecificationsForUser(username);
-        List<Team> userTeams = teamService.getTeamsForUser(username);
+    public String listSpecifications(@RequestParam(required = false) UUID teamId,
+                Model model, Principal principal) {
+            String username = principal.getName();
+            List<Team> userTeams = teamService.getTeamsForUser(username);
 
-        model.addAttribute("specifications", specifications);
-        model.addAttribute("teams", userTeams);
-        model.addAttribute("username", username);
+            // Если команд нет — показываем пустую страницу
+            if (userTeams.isEmpty()) {
+                model.addAttribute("specifications", List.of());
+                model.addAttribute("teams", List.of());
+                model.addAttribute("selectedTeam", null);
+                return "specifications/list";
+            }
 
-        return "specifications/list";
-    }
+            // Определяем выбранную команду
+            Team selectedTeam;
+            if (teamId != null) {
+                // Команда указана в URL
+                selectedTeam = userTeams.stream()
+                        .filter(t -> t.getId().equals(teamId))
+                        .findFirst()
+                        .orElse(userTeams.get(0));
+            } else if (userTeams.size() == 1) {
+                // Только одна команда — выбираем автоматически
+                selectedTeam = userTeams.get(0);
+            } else {
+                // Несколько команд — показываем выбор
+                model.addAttribute("teams", userTeams);
+                model.addAttribute("selectedTeam", null);
+                model.addAttribute("specifications", List.of());
+                return "specifications/list";
+            }
 
-    @GetMapping("/new")
+            // Загружаем спецификации выбранной команды
+            List<Specification> specifications = specificationService.getByTeamId(selectedTeam.getId());
+
+            model.addAttribute("teams", userTeams);
+            model.addAttribute("selectedTeam", selectedTeam);
+            model.addAttribute("specifications", specifications);
+            model.addAttribute("templates", templateService.getTemplatesForTeam(selectedTeam.getId()));
+
+            return "specifications/list";
+        }
+
+
+        @GetMapping("/new")
     public String newSpecificationForm(@RequestParam UUID teamId,
                                        Principal principal,
                                        Model model) {
